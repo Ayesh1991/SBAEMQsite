@@ -1155,6 +1155,75 @@ edition wins", "marks must add up" — against the code that enforces it.
 
 ---
 
+## v145 — The editor sees the whole question, and what they write is kept
+
+### Every field, on screen and editable
+
+The review screen showed an SBA's scenario, its options and its
+explanation — and nothing else. An SBA's **lead-in** ("Which finding MOST
+reliably indicates…?") is the question itself; without it an editor is
+judging the answer to a question they cannot see. The **memory hook**, an
+EMQ's **theme** and **instruction**, a T/F block's **lead-in**: none of
+them were on screen. They were never lost — the save only ever patched
+the fields it showed — but nobody could read or correct them.
+
+Every field is shown now, by kind, and the boxes grow to fit their text,
+so the explanation no longer stops mid-sentence behind a scrollbar. A
+field **shared** by several questions — an EMQ theme's options, a T/F
+block's lead-in — says *"shared by 4 questions in this theme"*, because
+correcting it for one corrects them all.
+
+Beside the editor, **how a candidate sees it**, redrawn on every
+keystroke from the same question the save will write — so an editor
+checks the result instead of imagining it.
+
+### It saves when it says it does
+
+The header said *"Changes save as you make them."* The only save was
+inside Submit. An editor who corrected thirty questions and then closed
+the tab, followed a link, or had the phone kill the page lost every one,
+silently.
+
+Now a question saves when you move off it and when you pause. Saves run
+**one at a time against a working copy**, so a slow save cannot land over
+a newer one, and a status line says where things stand. Leaving with
+something unsaved asks first, and Submit refuses to publish over a save
+that failed.
+
+**Saving is not publishing.** An upsert that does not name
+`review_status` leaves it alone (`protect_review_state` in the schema),
+so a set saved half way through stays in review. Submit is still the only
+way it goes live.
+
+### Two more things the old save got wrong
+
+It **counted T/F statements itself** and missed that a block may keep
+them in `stems`, so on such a block an edit to statement *N* landed on a
+different statement. It now uses `Data.tfBlocks`/`tfStatements` — the
+same rules `flatten()` numbers by.
+
+It **reloaded the set before each save** through `Data.loadPaper`, which
+is cached — so the second save of a session read the copy from before
+the first and would have written it back over it. Edits now go into a
+working copy, and `Data.setContent` puts the saved content in the cache.
+
+### A marking point stays a string
+
+The OSCE side of this screen wrote marking points back as
+`{ text, marks: 1 }`. `js/osce.js` reads them as strings everywhere, and
+its own design notes say objects were considered and rejected because
+they would break every consumer. `String()` of an object is
+`"[object Object]"`, so a station an editor touched **lost its headings**
+(they became marked points), **never matched a spoken answer**, and fed
+`[object Object]` to the AI examiner and the speech recogniser.
+
+The screen writes strings now, and `withPointStrings` guards both sides
+of storage in both backends: on the way in, so no caller can store objects
+again, and on the way out, so a station it already happened to reads
+correctly from now on.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script

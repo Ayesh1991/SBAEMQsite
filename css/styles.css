@@ -7383,3 +7383,75 @@ body.ad-open { overflow: hidden; }
 
 /* ---------- OSCE topic export (v144) ---------- */
 .os-topics-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; }
+
+/* ---------- the editor's review screen, v145 ----------
+   Wider than a reading page, because it is two things side by side: the
+   question as stored, and the question as a candidate will see it. */
+.er-set.er-wide { max-width: 1240px; }
+.er-statusrow { display: flex; align-items: center; gap: 14px; }
+.er-statusrow .er-progress { flex: 1; margin: 4px 0; }
+/* Where the save stands, always. Quiet when all is well; the two states
+   that need the editor's attention are the two that are coloured. */
+.er-save { font-size: .74rem; white-space: nowrap; color: var(--muted); }
+.er-save[data-state="saved"]::before { content: '✓ '; color: #34d399; }
+.er-save[data-state="pending"] { color: var(--gold, #c9a227); }
+.er-save[data-state="saving"] { color: var(--muted); }
+.er-save[data-state="error"] { color: #f0a3ad; font-weight: 700; }
+
+.er-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.er-preview { position: sticky; top: 84px; padding: 18px 20px; max-height: calc(100vh - 110px); overflow: auto; }
+@media (max-width: 1000px) {
+  .er-grid { grid-template-columns: 1fr; }
+  .er-preview { position: static; max-height: none; }
+}
+.er-qnum { font-size: .74rem; color: var(--muted); }
+
+/* Boxes grow to their text (js grows them), so nothing hides behind a
+   scrollbar — the explanation used to be cut off mid-sentence. */
+.er-f textarea { resize: none; overflow: hidden; line-height: 1.5; min-height: 42px; }
+.er-f small { font-size: .74rem; color: var(--muted); line-height: 1.4; }
+.er-f small code { font-size: .9em; }
+.er-hint { font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+/* A field several questions share says so, because changing it for one
+   changes them all. */
+.er-shared { font-style: normal; font-weight: 600; letter-spacing: 0; text-transform: none;
+  margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: .7rem;
+  background: rgba(167, 139, 250, .16); color: #c4b5fd; }
+.er-f.is-empty textarea { border-color: rgba(244, 201, 93, .55); }
+.er-warn { color: var(--gold, #c9a227) !important; }
+
+/* Options: the number chooses the answer, the text is edited in place. */
+.er-opt { align-items: flex-start; cursor: default; padding: 6px 10px 6px 6px; }
+.er-opt textarea { flex: 1; border: none; background: transparent; padding: 4px 2px; min-height: 0;
+  font: inherit; color: var(--ink); resize: none; overflow: hidden; line-height: 1.45; }
+.er-opt textarea:focus { outline: none; }
+.er-opt:focus-within { border-color: var(--ink-3, #7c8099); }
+.er-opt-n { border: none; cursor: pointer; margin-top: 2px; }
+.er-opt-n:hover { background: var(--gold, #c9a227); color: #0b1020; }
+.er-opt-tick { color: var(--gold, #c9a227); font-weight: 700; margin-top: 4px; }
+
+.er-tf { display: flex; gap: 10px; }
+.er-tfb { flex: 1; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--hairline);
+  background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.er-tfb kbd { font-size: .72rem; opacity: .6; margin-right: 4px; }
+.er-tfb.is-key { border-color: var(--gold, #c9a227); background: var(--gold-wash, rgba(201, 162, 39, .1)); }
+
+/* The candidate's view: what the quiz will actually draw. */
+.er-pv-kicker { margin: 0 0 12px; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted); font-weight: 700; }
+.er-pv-theme { margin: 0 0 4px; font-weight: 700; }
+.er-pv-instr { margin: 0 0 10px; font-size: .88rem; color: var(--muted); font-style: italic; }
+.er-pv-stem { margin: 0 0 10px; line-height: 1.55; }
+.er-pv-lead { margin: 0 0 12px; font-weight: 700; line-height: 1.45; }
+.er-pv-opts { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.er-pv-opts li { display: flex; gap: 10px; padding: 8px 10px; border-radius: 9px;
+  border: 1px solid var(--hairline); font-size: .9rem; line-height: 1.4; }
+.er-pv-opts li > span { font-weight: 700; color: var(--muted); min-width: 1ch; }
+.er-pv-opts li.is-key { border-color: #34d399; background: rgba(52, 211, 153, .08); }
+.er-pv-opts li b { margin-left: auto; color: #34d399; }
+.er-pv-rat { margin: 0 0 10px; font-size: .88rem; line-height: 1.55; color: var(--ink-2, var(--muted)); }
+.er-pv-hook { margin: 0; padding: 8px 12px; border-radius: 9px; font-size: .86rem;
+  background: rgba(244, 201, 93, .1); color: var(--gold, #c9a227); }
+.er-pv-pts { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: .9rem; }
+.er-pv-pts li.is-head { list-style: none; margin: 8px 0 0 -18px; font-weight: 700;
+  font-size: .74rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
