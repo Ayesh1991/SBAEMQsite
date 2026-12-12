@@ -167,7 +167,11 @@ say('  saying how much is left', /Question 1 of 2 · 0 read · 2 to go/.test(
    therefore no mode to forget you are in. */
 const fields = await page.evaluate(() => ({
   stem: document.querySelector('[data-f="stem"]')?.value || '',
-  opts: [...document.querySelectorAll('.er-opt input')].map(i => i.value),
+  /* By [data-o], the attribute the editor reads an option back by — not
+     by element. v145 made options <textarea> so a long one wraps instead
+     of running off the edge of a one-line box, and `.er-opt input` then
+     found nothing, though every option was as editable as before. */
+  opts: [...document.querySelectorAll('.er-opt [data-o]')].map(i => i.value),
   key: [...document.querySelectorAll('.er-opt')].findIndex(o => o.classList.contains('is-key'))
 }));
 say('every field is editable where it is read', fields.stem === 'Which first?'
