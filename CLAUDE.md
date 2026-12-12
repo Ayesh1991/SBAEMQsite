@@ -220,9 +220,13 @@ app opens; `#/dev/ads` runs the campaigns and produces the report.
   exposes `setFrame(t)`, `node ads/src/render.mjs <name>` writes frames,
   ffmpeg encodes. Text-to-video models garble short strings and a
   mis-rendered drug name is a regulatory problem. See `ads/README.md`.
-- **Playwright's Chromium has no H.264.** `ads/sample-5s.webm` is the
-  fixture for the working path; `sample-5s.mp4` is a real undecodable
-  video and is how t139 tests the failure path. Send sponsors MP4.
+- **Whether Playwright's Chromium decodes H.264 varies by build** — one
+  container's could not, the next could. So tests drive playback with
+  `ads/sample-5s.webm` (VP9 plays everywhere), and t139 tests the
+  failure path with creatives that fail in ANY browser: a missing file
+  and a non-video file. **Never test a failure path with a codec a build
+  happens to lack** — t139 did, and silently stopped testing it the day
+  the build changed. Send sponsors MP4.
 
 ## The rapid T/F reader (v142)
 

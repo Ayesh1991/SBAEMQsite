@@ -67,11 +67,15 @@ not a full URL.
 creative, built from `src/ferocia.html`. It carries a **SAMPLE CREATIVE**
 badge so it can never be mistaken for a live approved campaign.
 
-The `.webm` copies exist **only for the test suite.** Playwright's
-Chromium ships without H.264, a licensed codec, so the MP4s cannot be
-decoded there and the suite could never drive real playback. Do not send
-a sponsor a WebM: Safari's support is patchy and MP4 works everywhere.
+The `.webm` copies exist **only for the test suite**, which drives real
+playback with them. **Whether a given Chromium build can decode H.264
+varies** — it is a licensed codec, and one test container's Chromium
+could not while the next one could. VP9 WebM plays in all of them, so
+the tests use it. Do not send a sponsor a WebM: Safari's support is
+patchy and MP4 works everywhere.
 
-That gap is also how t139 tests the failure path. A creative the browser
-cannot decode must let the candidate straight into the app and count
-nothing, and the MP4 in this very container is a genuine example of one.
+t139 tests the failure path with creatives that fail in *any* browser —
+a file that is not there, and a file that is not a video — rather than
+leaning on a codec the build might lack. It used to lean on exactly
+that, and stopped testing anything the day a container's Chromium
+turned out to play H.264.
