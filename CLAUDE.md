@@ -80,6 +80,14 @@ you just left. v128 made this mistake and v138 made it again — t124 and
 t128 both refuse it. The way into a group from the feed is the badge on
 each post, which links to that group's page.
 
+**A shared question is shown open but fetched lazily** (v143). The list
+read deliberately leaves the question and rationale out — they are the
+heaviest fields, and egress is the bill. `observeQuestions()` fetches
+each as it comes near the screen. **Never fill on the `toggle` alone**:
+a `<details open>` fires it on insertion, so every repaint would fetch
+every question. A fetched one lives on the post object, so a repaint
+draws it from there — no refetch, no *Loading…* flash on every like.
+
 The list and the poll must ask the same question, or a group's new post
 appears on reload and never live. **Posting takes the room from the open
 wall** — but that needs a view, so the Discuss picker under a question
@@ -216,6 +224,28 @@ app opens; `#/dev/ads` runs the campaigns and produces the report.
   fixture for the working path; `sample-5s.mp4` is a real undecodable
   video and is how t139 tests the failure path. Send sponsors MP4.
 
+## The rapid T/F reader (v142)
+
+`js/rapid.js` (`Rapid`) shows a whole T/F section as one list — the
+lead-in once, a line a statement, the verdict on commit. It is a second
+**view of study mode**, never a third mode:
+
+- same **session key** and same **question keys** (`paperId:TF:number`)
+  as the one-at-a-time reader, so switching view keeps the answers and
+  nothing downstream can tell them apart;
+- the attempt is built by **`Quiz.buildAttempt`**, the one definition.
+  Two builders that drifted would not throw — a candidate's history
+  would quietly disagree with itself;
+- **every mount re-reads the session** and the handover **awaits** the
+  save. Reusing the page-load snapshot, or a fire-and-forget write,
+  loses the sitting. Both were bugs in the first draft.
+- **Study only.** Every statement is on screen, so a candidate can read
+  ahead, and the clock belongs to one question at a time.
+- A flattened TF `answer` is an **index** (0 true, 1 false), not the
+  boolean the source file had. Read one as the other and every verdict
+  inverts, silently, with the rationale explaining the wrong answer.
+- The look is CPD's `.cpdr-*` classes, deliberately shared.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -231,7 +261,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 42 files, summarised
+npm test                                       # all 44 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -277,6 +307,7 @@ and must never appear in the repo.
 | Developer console (all sections) | `js/dev-console.js` |
 | Papers, syllabus, flatten/validate | `js/data.js` |
 | Sitting a paper | `js/quiz.js` |
+| The rapid T/F reader | `js/rapid.js` |
 | Adaptive mocks | `js/simulator.js`, `js/blueprint.js` |
 | OSCE bank and stations | `js/osce.js` |
 | Course scoping | `js/course.js` |

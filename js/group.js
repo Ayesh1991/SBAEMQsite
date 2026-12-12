@@ -89,8 +89,13 @@ const Group = (() => {
       return;
     }
     const now = TABS.some(t => t.id === tab) ? tab : 'wall';
+    /* A WAY BACK. Every page one level down has one — a paper has
+       "← Theory", the not-a-member page below has "← Your groups" — and
+       this one did not, so the only way out of a group was the browser's
+       back button or remembering where groups live. */
     view.innerHTML = `
       <section class="page">
+        <a class="link muted" href="#/groups" data-animate>← Your groups</a>
         <header data-animate>
           <p class="kicker">STUDY GROUP</p>
           <h1 class="page-title">${esc(room.title || 'Group')}</h1>

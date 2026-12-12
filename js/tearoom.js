@@ -553,16 +553,38 @@ const TeaRoom = (() => {
         </a>`).join('')}</div>` : ''}`;
   }
 
+  /* THE QUESTION IS SHOWN, NOT HIDDEN (v143). Asking about a question
+     and then making everybody click to see it was the opposite of how a
+     feed is read — on Facebook the thing being discussed is in the post.
+
+     BUT THE EGRESS DECISION STANDS. The question snapshot and rationale
+     are the heaviest fields on a post, so the list read still leaves
+     them out (see EGRESS in js/backend.js) and each one is fetched as it
+     comes NEAR THE SCREEN, by observeQuestions() below. Forty posts
+     loaded is forty slim rows; what gets fetched in full is what
+     somebody actually scrolls to. Rendering `open` on its own would have
+     fired every shell's toggle on insertion and fetched all forty.
+
+     Once fetched it lives on the post object, so the repaint that every
+     poll and every like triggers draws it straight from there — no
+     flash of "Loading…" across the feed, and no second fetch. */
   function questionHTML(p) {
     if (!p.hasQuestion && !p.question && !p.answer_text) return '';
-    return `<details class="tw-q" data-q-shell>
-      <summary><span class="tw-q-kind">Q</span>${esc(p.paper_title || 'Question')}<span class="tw-q-more">show the question</span></summary>
-      <div class="tw-q-body" data-q-body><p class="tr-empty">Loading…</p></div>
+    const have = p._qLoaded || p.question;
+    return `<details class="tw-q" data-q-shell open>
+      <summary><span class="tw-q-kind">Q</span>${esc(p.paper_title || 'Question')}<span class="tw-q-more"></span></summary>
+      <div class="tw-q-body" data-q-body${have ? ' data-done="1"' : ''}>${have
+        ? (questionBodyHTML(p) || '<p class="tr-empty">No question attached.</p>')
+        : '<p class="tr-empty">Loading…</p>'}</div>
     </details>`;
   }
   async function fillQuestion(shell, id) {
     const body = shell.querySelector('[data-q-body]');
-    if (!body || body.dataset.done === '1') return;
+    /* 'loading' as well as '1': the observer and a toggle can both reach
+       the same shell in one frame, and two fetches of one question is
+       exactly the egress this exists to save. */
+    if (!body || body.dataset.done === '1' || body.dataset.done === 'loading') return;
+    body.dataset.done = 'loading';
     const p = posts.find(x => x.id === id);
     if (p && !p.question && !p._qLoaded) {
       try { Object.assign(p, (await Backend.getDiscussionQuestion?.(id)) || {}); } catch {}
@@ -794,9 +816,40 @@ const TeaRoom = (() => {
 
   function paintWall(root) {
     const feed = root.querySelector('[data-tw-feed]');
-    if (feed) { const y = feed.scrollTop; feed.innerHTML = feedHTML(); feed.scrollTop = y; }
+    if (feed) { const y = feed.scrollTop; feed.innerHTML = feedHTML(); feed.scrollTop = y; observeQuestions(feed); }
     const mute = root.querySelector('[data-tr-mute]'); if (mute) mute.innerHTML = muteBarHTML();
   }
+
+  /* Fetch each question as it comes near the screen — 400px early, so it
+     has usually arrived before the reader gets there and "Loading…" is
+     rarely seen. One observer for the module; a repainted feed is new
+     elements, so they are observed afresh and the old ones fall away. */
+  let qObserver = null;
+  function observeQuestions(feed) {
+    const shells = [...feed.querySelectorAll('[data-q-shell]')]
+      .filter(d => d.querySelector('[data-q-body]')?.dataset.done !== '1');
+    if (!shells.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      /* No observer: fall back to filling them all. Costs the egress the
+         observer saves, on a browser old enough not to have one. */
+      shells.forEach(d => { const c = d.closest('[data-pid]'); if (c) fillQuestion(d, c.dataset.pid); });
+      return;
+    }
+    if (!qObserver) {
+      qObserver = new IntersectionObserver(entries => entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        qObserver.unobserve(en.target);
+        const c = en.target.closest('[data-pid]');
+        if (c) fillQuestion(en.target, c.dataset.pid);
+      }), { rootMargin: '400px 0px' });
+    }
+    shells.forEach(d => qObserver.observe(d));
+  }
+  /** Near enough the screen that fetching it now is what the reader wants. */
+  const nearScreen = el => {
+    const r = el.getBoundingClientRect();
+    return r.bottom > -400 && r.top < (window.innerHeight || 800) + 400;
+  };
 
   function wireWall(root) {
     if (root.dataset.wired === '1') return;
@@ -858,7 +911,10 @@ const TeaRoom = (() => {
     attachDropPaste(root, pending, paintPending);
     root.addEventListener('toggle', e => {
       const d = e.target;
-      if (d.matches?.('[data-q-shell]') && d.open) {
+      /* A <details open> fires toggle when it is INSERTED, so without the
+         nearScreen gate every repaint would fetch every question in the
+         feed. Off-screen ones are left to the observer. */
+      if (d.matches?.('[data-q-shell]') && d.open && nearScreen(d)) {
         const card = d.closest('[data-pid]'); if (card) fillQuestion(d, card.dataset.pid);
       }
     }, true);
