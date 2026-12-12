@@ -9,9 +9,9 @@
    §4 IS THE ONE THAT MATTERS MOST. An advertisement must never stop
    somebody studying. Every failure — no campaign, no network, a video
    that will not decode, autoplay refused — has to end with the app
-   open. The test gets this honestly: Playwright's Chromium ships
-   without H.264, so `ads/sample-5s.mp4` is a REAL undecodable video in
-   this container, not a mock of one.
+   open. §4 tests it with creatives that fail in ANY browser — a file
+   that is not there, and a file that is not a video — never with a
+   codec some Chromium build happens to lack. See the note in §4.
 
    §1 AND §5 ARE WHAT A SPONSOR IS SOLD. A browser can always lie about
    having watched a video; that is not fixable in a static app and
@@ -34,7 +34,6 @@ const say = (w, c, x) => { console.log('  ' + (c ? '✓' : '✗') + ' ' + w + (x
 const sec = t => console.log('\n======== ' + t + ' ========');
 
 const WEBM = '/ads/sample-5s.webm';   // VP9 — the only thing this Chromium decodes
-const MP4 = '/ads/sample-5s.mp4';     // H.264 — genuinely undecodable here, which §4 uses
 
 const browser = await launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -164,27 +163,34 @@ say('  the skip and the count are the same threshold',
 /* ---------------------------------------------------------------- */
 sec('4. AND IT NEVER STOPS SOMEBODY STUDYING');
 
-/* THE REAL THING, not a mock: this Chromium has no H.264, so the MP4 in
-   ads/ genuinely cannot be decoded here. A creative that will not play
-   must let the candidate straight in and count nothing. */
-const broken = await page.evaluate(async (MP4) => {
-  const v = document.createElement('video');
-  const h264 = v.canPlayType('video/mp4; codecs="avc1.42E01E"');
-  const c = await Backend.saveCampaign({ sponsor: 'Broken Co', title: 'undecodable', mediaUrl: MP4, durationS: 5 });
-  await Backend.approveCampaign(c.id); await Backend.setCampaignStatus(c.id, 'live');
-  await Backend.setCampaignStatus((await Backend.listCampaigns()).find(x => x.sponsor === 'Acme Pharma').id, 'ended');
-  const t0 = Date.now();
-  const shown = await Ads.maybeShow({ force: true });
-  const ms = Date.now() - t0;
-  const rep = (await Backend.adReport()).find(r => r.sponsor === 'Broken Co');
-  return { h264, ms, shown, shade: !!document.querySelector('.ad-shade'),
-    locked: document.body.classList.contains('ad-open'), impressions: rep.impressions };
-}, MP4);
-say('this browser really cannot decode the H.264 sample', broken.h264 === '', `canPlayType=${JSON.stringify(broken.h264)}`);
-say('  a creative that will not play gives up quickly', broken.ms < 8000, broken.ms + 'ms');
-say('  the screen is handed back', !broken.shade && !broken.locked);
-/* An impression nobody saw would be the dishonest kind. */
-say('  and nothing is counted for it', broken.impressions === 0, broken.impressions + ' impressions');
+/* A CREATIVE THAT WILL NOT PLAY, IN ANY BROWSER. This used to lean on
+   Playwright's Chromium having no H.264, so the bundled MP4 could not be
+   decoded — until a container came up whose Chromium could, the MP4
+   played, and the failure path quietly stopped being tested. A test
+   that depends on which codecs a build happened to ship is testing the
+   build. So: two creatives that fail everywhere, and both are real —
+   a file that is not there (exactly v141's silent wrong-URL case), and
+   a file that is there but is not a video. Either must let the
+   candidate straight in and count nothing. */
+for (const [url, what] of [['/ads/no-such-creative.mp4', 'a file that is not there'],
+                           ['/index.html', 'a file that is not a video']]) {
+  const broken = await page.evaluate(async (url) => {
+    for (const c of await Backend.listCampaigns()) await Backend.setCampaignStatus(c.id, 'ended');
+    const c = await Backend.saveCampaign({ sponsor: 'Broken ' + url, title: 'undecodable',
+      mediaUrl: url, durationS: 5 });
+    await Backend.approveCampaign(c.id); await Backend.setCampaignStatus(c.id, 'live');
+    const t0 = Date.now();
+    const shown = await Ads.maybeShow({ force: true });
+    const ms = Date.now() - t0;
+    const rep = (await Backend.adReport()).find(r => r.id === c.id);
+    return { ms, shown, shade: !!document.querySelector('.ad-shade'),
+      locked: document.body.classList.contains('ad-open'), impressions: rep ? rep.impressions : 0 };
+  }, url);
+  say(`${what}: gives up quickly`, broken.ms < 8000, broken.ms + 'ms');
+  say('  the screen is handed back', !broken.shade && !broken.locked);
+  /* An impression nobody saw would be the dishonest kind. */
+  say('  and nothing is counted for it', broken.impressions === 0, broken.impressions + ' impressions');
+}
 
 const quiet = await page.evaluate(async () => {
   for (const c of await Backend.listCampaigns()) await Backend.setCampaignStatus(c.id, 'ended');

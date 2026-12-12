@@ -1058,6 +1058,21 @@ Every page one level down has a way back — a paper has *← Theory*, the
 not-a-member page has *← Your groups* — and the group page itself did
 not. It has one now, above the title where the others sit.
 
+### A test that was testing the build
+
+t139 tested "a creative that will not play lets the candidate through"
+by leaning on Playwright's Chromium having no H.264, so the bundled MP4
+could not be decoded. This release ran in a new container whose
+Chromium **could** decode H.264 — the MP4 played, an impression was
+counted, and the failure path had silently stopped being tested.
+
+A test that depends on which codecs a build happened to ship is testing
+the build. It now uses two creatives that fail in **any** browser, both
+real: a file that is not there (exactly v141's silent wrong-URL case)
+and a file that is there but is not a video. `CLAUDE.md` and
+`ads/README.md` both stated the old assumption as a fact and are
+corrected — the v139 entry above is left as it was written.
+
 ---
 
 ## Not on this list, deliberately
