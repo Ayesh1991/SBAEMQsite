@@ -2455,35 +2455,75 @@
        · one question on screen, never a wall of them;
        · every field is already an input — there is no "edit" mode to enter
          and therefore no mode to forget you are in;
-       · nothing is saved by pressing a button. Moving on saves. A save
-         button is a thing to forget, and the forgetting costs the work;
+       · nothing is saved by pressing a button. Moving on saves, and so
+         does pausing. A save button is a thing to forget, and the
+         forgetting costs the work;
        · j / k or the arrow keys move, 1-9 set the answer, Enter accepts
          and moves on;
        · the count of what is left is always on screen, because the only
-         question anybody has while doing this is "how much more". */
+         question anybody has while doing this is "how much more".
+
+     v145 — EVERY FIELD, AND SAVES THAT HAPPEN.
+
+     The screen showed the scenario, the options and the explanation, and
+     nothing else. An SBA's LEAD-IN — "Which finding MOST reliably
+     indicates…?" — is the question; without it an editor is judging the
+     answer to a question they cannot see. The memory hook, an EMQ's theme
+     and instruction, a T/F block's lead-in: none of them were on screen.
+     They were not lost — the save only ever patched the fields it showed
+     — but nobody could read or correct them. Every field is shown now,
+     and a field SHARED by several questions (an EMQ's options, a T/F
+     lead-in) says so, because correcting it for one corrects them all.
+
+     And the header said "Changes save as you make them" while the only
+     save was inside Submit. An editor who corrected thirty questions and
+     then closed the tab, followed a link, or had the phone kill the page
+     lost every one, silently. Now a question saves when you move off it
+     and when you pause; saves run one at a time against a WORKING COPY
+     held here, so two cannot overwrite each other; and leaving with
+     something unsaved asks first. Saving does not publish — an upsert
+     that does not name review_status leaves it alone (protect_review_state
+     in the schema) — Submit is still the only way a set goes live. */
   async function renderEditorSet(table, setId, user) {
     if (!(user.isEditor || devOnly(user))) { location.replace('#/editor'); return; }
     view.innerHTML = `<section class="page narrow"><p class="muted">Loading the set…</p></section>`;
 
-    let paper = null, questions = [], title = setId, kindOf = [];
-    try {
+    /* THE WORKING COPY. Every edit is written into `work` — the set as it
+       is stored — and the questions on screen are re-derived from it, so
+       what is shown is always exactly what will be saved. Reloading the
+       set before each save, as the old screen did, reads Data.loadPaper's
+       CACHE: the second save of a session would have fetched the copy
+       from before the first and written it back over it. */
+    let title = setId, workMeta = null, work = null;
+    let questions = [], kindOf = [];
+
+    function rebuild() {
+      questions = []; kindOf = [];
       if (table === 'papers') {
-        const loaded = await Data.loadPaper(setId);
-        paper = loaded.paper; title = loaded.paper.topic || loaded.meta.title || setId;
-        ['SBA', 'EMQ', 'TF'].forEach(k => Data.flatten(paper, k).forEach(q => {
-          questions.push(q); kindOf.push(k);
-        }));
+        ['SBA', 'EMQ', 'TF'].forEach(k => Data.flatten(work, k).forEach(q => { questions.push(q); kindOf.push(k); }));
       } else {
-        const st = await Backend.getOsceStation(setId);
-        if (!st) throw new Error('That station no longer exists.');
-        title = st.topic || setId;
-        (st.questions || []).forEach((q, i) => {
-          questions.push({ kind: 'OSCE', number: i + 1, stem: q.prompt || '',
-            options: [], answer: -1, rationale: (q.marking_points || [])
-              .map(p => (typeof p === 'string' ? p : p.text)).filter(Boolean).join('\n') });
+        (work.questions || []).forEach((q, n) => {
+          questions.push({ kind: 'OSCE', number: n + 1, stem: q.prompt || '', options: [], answer: -1,
+            rationale: (q.marking_points || []).map(p => (p && typeof p === 'object') ? (p.text || '') : String(p ?? ''))
+              .filter(Boolean).join('\n') });
           kindOf.push('OSCE');
         });
       }
+    }
+
+    try {
+      if (table === 'papers') {
+        const loaded = await Data.loadPaper(setId);
+        workMeta = loaded.meta;
+        work = JSON.parse(JSON.stringify(loaded.paper));
+        title = work.topic || loaded.meta.title || setId;
+      } else {
+        const st = await Backend.getOsceStation(setId);
+        if (!st) throw new Error('That station no longer exists.');
+        work = JSON.parse(JSON.stringify(st));
+        title = st.topic || setId;
+      }
+      rebuild();
     } catch (e) {
       view.innerHTML = `<section class="page narrow"><p class="bad">${esc(e.message || e)}</p>
         <a class="btn btn-ghost" href="#/editor/review">← Back to the queue</a></section>`;
@@ -2497,21 +2537,70 @@
       return;
     }
 
+    /* WHERE A QUESTION LIVES IN THE SET — by Data.flatten's own rules, so
+       question N here is question N there. The old save counted T/F
+       statements itself and forgot that a block may keep them in `stems`,
+       so on such a block an edit to statement N landed on another one. */
+    function locate(n) {
+      const kind = kindOf[n], num = questions[n].number;
+      if (kind === 'SBA') return { q: (work.sba || work.questions || [])[num - 1], block: null, size: 1 };
+      if (kind === 'OSCE') return { q: (work.questions || [])[num - 1], block: null, size: 1 };
+      let c = 0;
+      if (kind === 'EMQ') {
+        for (const b of (work.emq || work.themes || [])) {
+          for (const s of (b.stems || [])) if (++c === num) return { q: s, block: b, size: (b.stems || []).length };
+        }
+      }
+      if (kind === 'TF') {
+        for (const b of Data.tfBlocks(work)) {
+          const list = Data.tfStatements(b);
+          for (const s of list) if (++c === num) return { q: s, block: list.length > 1 || s !== b ? b : null, size: list.length };
+        }
+      }
+      return { q: null, block: null, size: 0 };
+    }
+    /* Write where the source keeps it: a file that says `explanation`
+       keeps saying it, rather than gaining a `rationale` beside it. */
+    const keyIn = (o, keys) => keys.find(k => o && k in o) || keys[0];
+
+    function setField(n, f, v) {
+      const { q, block } = locate(n); if (!q) return;
+      const kind = kindOf[n];
+      if (f === 'stem') { if (kind === 'OSCE') q.prompt = v; else q.stem = v; }
+      else if (f === 'lead') { if (kind === 'TF' && block) block[keyIn(block, ['lead', 'theme'])] = v; else q.lead = v; }
+      else if (f === 'theme') { if (block) block.theme = v; }
+      else if (f === 'instruction') { if (block) block[keyIn(block, ['instruction', 'instructions'])] = v; }
+      else if (f === 'hook') q.hook = v;
+      else if (f === 'rationale') {
+        /* A MARKING POINT IS A STRING — see withPointStrings in
+           js/backend.js. This line used to write { text, marks: 1 }. */
+        if (kind === 'OSCE') q.marking_points = String(v).split('\n').map(x => x.trim()).filter(Boolean);
+        else q[keyIn(q, ['rationale', 'explanation'])] = v;
+      }
+    }
+    function setOption(n, oi, v) {
+      const { q, block } = locate(n);
+      const arr = kindOf[n] === 'EMQ' ? (block && block.options) : (q && q.options);
+      if (Array.isArray(arr)) arr[oi] = v;
+    }
+
     let i = 0;
     const seen = new Set();                       // questions this editor has been through
-    const edits = new Map();                      // index -> the fields they changed
     const keyOf = n => `${setId}:${kindOf[n]}:${questions[n].number}`;
 
     view.innerHTML = `
-      <section class="page narrow er-set" data-animate>
-        <header>
+      <section class="page er-set er-wide" data-animate>
+        <header class="er-head">
           <p class="kicker">EDITOR · REVIEWING</p>
           <h1 class="page-title">${esc(title)}</h1>
           <p class="muted er-help">
             <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>1</kbd>–<kbd>9</kbd> set the answer ·
-            <kbd>Enter</kbd> accept and go on. Changes save as you make them.</p>
+            <kbd>Enter</kbd> accept and go on. Saves when you pause and when you move on.</p>
         </header>
-        <div class="er-progress"><span id="er-bar"></span></div>
+        <div class="er-statusrow">
+          <div class="er-progress"><span id="er-bar"></span></div>
+          <span class="er-save" id="er-save" data-state="saved">All changes saved</span>
+        </div>
         <p class="er-count" id="er-count"></p>
         <div id="er-q"></div>
         <div class="er-nav">
@@ -2525,85 +2614,196 @@
 
     const qHost = view.querySelector('#er-q');
     const msg = view.querySelector('#er-msg');
+    const saveEl = view.querySelector('#er-save');
+
+    /* ---------- saving ---------- */
+    let dirty = false, idle = null, chain = Promise.resolve();
+    const SAVE_TEXT = { saved: 'All changes saved', pending: 'Unsaved changes…',
+      saving: 'Saving…', error: 'Not saved — will retry' };
+    function showSave(state, detail) {
+      saveEl.dataset.state = state;
+      saveEl.textContent = SAVE_TEXT[state] || state;
+      saveEl.title = detail || '';
+    }
+    function touched() {
+      dirty = true; showSave('pending');
+      clearTimeout(idle); idle = setTimeout(save, 2500);
+    }
+    /* ONE AT A TIME, AND EACH ONE WHOLE. A save is a snapshot of the
+       working copy at the moment it is asked for, queued behind the last.
+       A later save always carries every earlier edit, so the order they
+       land in cannot lose anything. */
+    function save() {
+      clearTimeout(idle);
+      if (!dirty) return chain;
+      dirty = false;
+      const snap = JSON.parse(JSON.stringify(work));
+      showSave('saving');
+      chain = chain.then(async () => {
+        if (table === 'papers') {
+          await Backend.publishPaper({ ...workMeta, content: snap,
+            sba: Data.countSBA(snap), emq: Data.countEMQ(snap), tf: Data.countTF(snap) });
+          Data.setContent?.(setId, snap);
+          try { Data.bustPapers?.(); } catch {}
+        } else {
+          await Backend.publishOsceStation(snap);
+          try { OSCE?.bustStations?.(); } catch {}
+        }
+        showSave(dirty ? 'pending' : 'saved');
+      }).catch(err => { dirty = true; showSave('error', err.message || String(err)); });
+      return chain;
+    }
+
+    /* ---------- drawing ---------- */
+    const grow = el => { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
+    const sharedNote = (size, what) => size > 1
+      ? ` <em class="er-shared" title="Changing it changes all ${size}">shared by ${size} questions in this ${what}</em>` : '';
+    const field = (f, label, value, o = {}) => `
+      <label class="er-f${o.empty && !String(value || '').trim() ? ' is-empty' : ''}"><span>${label}${o.note || ''}</span>
+        <textarea data-f="${f}" rows="1" placeholder="${esc(o.ph || '')}">${esc(value || '')}</textarea>
+        ${o.empty && !String(value || '').trim() ? `<small class="er-warn">${o.empty}</small>` : ''}
+        ${o.hint ? `<small>${o.hint}</small>` : ''}</label>`;
+
+    function fieldsHTML() {
+      const q = questions[i], kind = kindOf[i], loc = locate(i);
+      if (kind === 'OSCE') return `
+        ${field('stem', 'Question asked', q.stem)}
+        ${field('rationale', 'Marking points', q.rationale, {
+          hint: 'One point per line. A line starting <code>#</code> is a section heading and carries no marks.' })}`;
+      const optsLabel = kind === 'EMQ' ? 'Options' + sharedNote(loc.size, 'theme') : 'Options';
+      const optsHTML = kind === 'TF'
+        ? `<div class="er-f"><span>Answer</span><div class="er-tf">
+            ${['True', 'False'].map((t, oi) => `<button type="button" class="er-tfb${oi === q.answer ? ' is-key' : ''}"
+              data-opt="${oi}"><kbd>${oi + 1}</kbd> ${t}</button>`).join('')}</div></div>`
+        : `<div class="er-f"><span>${optsLabel} <em class="er-hint">— click a number to make it the answer</em></span>
+            <div class="er-opts">${(q.options || []).map((o, oi) => `
+              <div class="er-opt${oi === q.answer ? ' is-key' : ''}">
+                <button type="button" class="er-opt-n" data-opt="${oi}" title="Make this the answer">${oi + 1}</button>
+                <textarea data-o="${oi}" rows="1">${esc(o)}</textarea>
+                ${oi === q.answer ? '<span class="er-opt-tick" aria-label="the answer">✓</span>' : ''}
+              </div>`).join('')}</div></div>`;
+      if (kind === 'SBA') return `
+        ${field('stem', 'Scenario', q.stem)}
+        ${field('lead', 'Lead-in — the question being asked', q.lead, {
+          ph: 'e.g. Which finding MOST reliably indicates…?',
+          empty: 'No lead-in: the candidate is shown the scenario with no question.' })}
+        ${optsHTML}
+        ${field('rationale', 'Explanation', q.rationale)}
+        ${field('hook', 'Memory hook', q.hook, { ph: 'One line a candidate will remember' })}`;
+      if (kind === 'EMQ') return `
+        ${field('theme', 'Theme' + sharedNote(loc.size, 'theme'), q.theme)}
+        ${field('instruction', 'Instruction' + sharedNote(loc.size, 'theme'), q.instruction,
+          { ph: 'e.g. For each woman, choose the single most likely diagnosis.' })}
+        ${optsHTML}
+        ${field('stem', 'Scenario', q.stem)}
+        ${field('rationale', 'Explanation', q.rationale)}
+        ${field('hook', 'Memory hook', q.hook, { ph: 'One line a candidate will remember' })}`;
+      return `
+        ${field('lead', 'Lead-in' + sharedNote(loc.size, 'block'), q.lead, { ph: 'e.g. Regarding pre-eclampsia:' })}
+        ${field('stem', 'Statement', q.stem)}
+        ${optsHTML}
+        ${field('rationale', 'Explanation', q.rationale)}
+        ${field('hook', 'Memory hook', q.hook, { ph: 'One line a candidate will remember' })}`;
+    }
+
+    /* HOW A CANDIDATE SEES IT. Redrawn on every keystroke, from the same
+       question the save will write, so the editor checks the result
+       rather than imagining it. */
+    function previewHTML() {
+      const q = questions[i], kind = kindOf[i];
+      const L = 'ABCDEFGHIJKLMNOPQRST';
+      if (kind === 'OSCE') return `
+        <p class="er-pv-stem">${esc(q.stem)}</p>
+        <ul class="er-pv-pts">${String(q.rationale || '').split('\n').filter(Boolean).map(p =>
+          /^\s*#\s+/.test(p) ? `<li class="is-head">${esc(p.replace(/^\s*#\s+/, ''))}</li>` : `<li>${esc(p)}</li>`).join('')}</ul>`;
+      return `
+        ${kind === 'EMQ' && q.theme ? `<p class="er-pv-theme">${esc(q.theme)}</p>` : ''}
+        ${kind === 'EMQ' && q.instruction ? `<p class="er-pv-instr">${esc(q.instruction)}</p>` : ''}
+        ${kind === 'TF' && q.lead ? `<p class="er-pv-lead">${esc(q.lead)}</p>` : ''}
+        <p class="er-pv-stem">${esc(q.stem || '')}</p>
+        ${kind === 'SBA' && q.lead ? `<p class="er-pv-lead">${esc(q.lead)}</p>` : ''}
+        <ol class="er-pv-opts">${(q.options || []).map((o, oi) => `
+          <li class="${oi === q.answer ? 'is-key' : ''}"><span>${kind === 'TF' ? '' : L[oi]}</span>${esc(o)}${oi === q.answer ? ' <b>✓</b>' : ''}</li>`).join('')}</ol>
+        ${q.rationale ? `<p class="er-pv-rat">${esc(q.rationale)}</p>` : ''}
+        ${q.hook ? `<p class="er-pv-hook">💡 ${esc(q.hook)}</p>` : ''}`;
+    }
+    const paintPreview = () => { const pv = qHost.querySelector('#er-pv'); if (pv) pv.innerHTML = previewHTML(); };
 
     function paint() {
-      const q = questions[i];
-      const e = edits.get(i) || {};
-      const stem = e.stem ?? q.stem;
-      const opts = e.options ?? q.options;
-      const ans = e.answer ?? q.answer;
-      const rat = e.rationale ?? q.rationale;
       view.querySelector('#er-count').textContent =
         `Question ${i + 1} of ${questions.length} · ${seen.size} read · ${questions.length - seen.size} to go`;
       view.querySelector('#er-bar').style.width = (seen.size / questions.length * 100) + '%';
       qHost.innerHTML = `
-        <div class="card er-qcard">
-          <div class="er-qhead">
-            <span class="chip chip-${String(kindOf[i]).toLowerCase()}">${esc(kindOf[i])}</span>
-            ${seen.has(i) ? '<span class="er-read">✓ read</span>' : ''}
+        <div class="er-grid">
+          <div class="card er-qcard">
+            <div class="er-qhead">
+              <span class="chip chip-${String(kindOf[i]).toLowerCase()}">${esc(kindOf[i])}</span>
+              <span class="er-qnum">${esc(kindOf[i])} ${questions[i].number}</span>
+              ${seen.has(i) ? '<span class="er-read">✓ read</span>' : ''}
+            </div>
+            ${fieldsHTML()}
           </div>
-          <label class="er-f"><span>Question</span>
-            <textarea data-f="stem" rows="3">${esc(stem)}</textarea></label>
-          ${opts.length ? `
-          <div class="er-f"><span>Options — click one to make it the answer</span>
-            <div class="er-opts">
-              ${opts.map((o, oi) => `
-                <button type="button" class="er-opt${oi === ans ? ' is-key' : ''}" data-opt="${oi}">
-                  <span class="er-opt-n">${oi + 1}</span>
-                  <input type="text" data-o="${oi}" value="${esc(o)}">
-                </button>`).join('')}
-            </div></div>` : ''}
-          <label class="er-f"><span>${kindOf[i] === 'OSCE' ? 'Marking points' : 'Explanation'}</span>
-            <textarea data-f="rationale" rows="${kindOf[i] === 'OSCE' ? 6 : 3}">${esc(rat || '')}</textarea></label>
+          <aside class="card er-preview" aria-label="How a candidate sees it">
+            <p class="er-pv-kicker">How a candidate sees it</p>
+            <div id="er-pv">${previewHTML()}</div>
+          </aside>
         </div>`;
-      /* Every field writes straight into the pending edit. There is no save
-         button because there is no moment at which saving is a decision. */
+      qHost.querySelectorAll('textarea').forEach(grow);
+      /* Every field writes straight into the working copy. */
       qHost.querySelectorAll('[data-f]').forEach(el => el.addEventListener('input', () => {
-        const cur = edits.get(i) || {}; cur[el.dataset.f] = el.value; edits.set(i, cur);
+        grow(el); setField(i, el.dataset.f, el.value); rebuild(); paintPreview(); touched();
       }));
       qHost.querySelectorAll('[data-o]').forEach(el => el.addEventListener('input', () => {
-        const cur = edits.get(i) || {};
-        const list = (cur.options ?? questions[i].options).slice();
-        list[Number(el.dataset.o)] = el.value; cur.options = list; edits.set(i, cur);
+        grow(el); setOption(i, Number(el.dataset.o), el.value); rebuild(); paintPreview(); touched();
       }));
-      qHost.querySelectorAll('[data-opt]').forEach(el => el.addEventListener('click', ev => {
-        if (ev.target.tagName === 'INPUT') return;   // typing in an option is not choosing it
-        setAnswer(Number(el.dataset.opt));
-      }));
+      qHost.querySelectorAll('[data-opt]').forEach(el => el.addEventListener('click', () => setAnswer(Number(el.dataset.opt))));
     }
 
     function setAnswer(n) {
       const q = questions[i];
       if (!q.options.length || n < 0 || n >= q.options.length) return;
-      const cur = edits.get(i) || {}; cur.answer = n; edits.set(i, cur);
-      paint();
+      const { q: src } = locate(i); if (!src) return;
+      /* True is option 0 — see Data.flatten; the source keeps a boolean. */
+      src.answer = kindOf[i] === 'TF' ? n === 0 : n;
+      rebuild(); paint(); touched();
     }
     function move(d) {
       const n = Math.min(questions.length - 1, Math.max(0, i + d));
-      if (n !== i) { i = n; paint(); }
+      if (n !== i) { save(); i = n; paint(); }
     }
     function accept() {
       seen.add(i);
-      if (i < questions.length - 1) move(1); else { paint(); offerSubmit(); }
+      if (i < questions.length - 1) move(1); else { save(); paint(); offerSubmit(); }
     }
 
     view.querySelector('#er-prev').addEventListener('click', () => move(-1));
     view.querySelector('#er-next').addEventListener('click', accept);
 
     /* The keyboard is the point. Typing in a field must not move the
-       cursor off it, so the shortcuts stand down inside an input. */
+       cursor off it, so the shortcuts stand down inside an input — and
+       Enter inside a multi-line field is a new line, not "accept". */
     const onKey = ev => {
       const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
-      if (ev.key === 'Enter' && !ev.shiftKey && (!inField || ev.target.tagName === 'INPUT')) {
-        ev.preventDefault(); accept(); return;
-      }
+      /* An option is one line however long it wraps, so Enter there still
+         means "accept", as it did when options were single-line inputs. */
+      const inOption = ev.target.matches?.('[data-o]');
+      if (ev.key === 'Enter' && !ev.shiftKey && (!inField || inOption)) { ev.preventDefault(); accept(); return; }
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); accept(); return; }
       if (inField) return;
       if (ev.key === 'j' || ev.key === 'ArrowDown' || ev.key === 'ArrowRight') { ev.preventDefault(); move(1); }
       else if (ev.key === 'k' || ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') { ev.preventDefault(); move(-1); }
       else if (/^[1-9]$/.test(ev.key)) { ev.preventDefault(); setAnswer(Number(ev.key) - 1); }
     };
+    /* Leaving with something unsaved asks first; leaving by the app's own
+       navigation saves on the way out. */
+    const onUnload = ev => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } };
     document.addEventListener('keydown', onKey);
-    view.querySelector('.er-set').addEventListener('aureum:gone', () => document.removeEventListener('keydown', onKey));
+    window.addEventListener('beforeunload', onUnload);
+    view.querySelector('.er-set').addEventListener('aureum:gone', () => {
+      save();
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeunload', onUnload);
+    });
 
     function offerSubmit() {
       view.querySelector('#er-done').innerHTML = `
@@ -2617,12 +2817,14 @@
     }
     /* Submitting is allowed before the end, and says what it will do. An
        editor who has read thirty of forty and has to stop should be able
-       to; refusing would mean the work is lost or faked. */
+       to; refusing would mean the work is lost or faked. And it never
+       publishes over a save that failed. */
     async function submit(ev) {
       const btn = ev.currentTarget; btn.disabled = true;
       msg.textContent = 'Saving…'; msg.className = 'dev-row-msg muted';
       try {
-        if (edits.size) await saveEdits();
+        await save();
+        if (dirty) throw new Error('Your last change could not be saved, so the set was not published. Try again.');
         await Backend.submitReview(table, setId, [...seen].map(keyOf));
         try { Data.bustPapers?.(); OSCE?.bustStations?.(); } catch {}
         msg.textContent = '✓ Published. Candidates can reach it now.';
@@ -2632,67 +2834,6 @@
         msg.textContent = e.message || String(e); msg.className = 'dev-row-msg bad';
         btn.disabled = false;
       }
-    }
-
-    /* The edits are written back into the set itself, which is the only
-       place a question actually lives. */
-    async function saveEdits() {
-      if (table !== 'papers') {
-        const st = await Backend.getOsceStation(setId);
-        edits.forEach((e, n) => {
-          const q = (st.questions || [])[questions[n].number - 1];
-          if (!q) return;
-          if (e.stem != null) q.prompt = e.stem;
-          if (e.rationale != null) {
-            q.marking_points = String(e.rationale).split('\n').map(x => x.trim()).filter(Boolean)
-              .map(text => ({ text, marks: 1 }));
-          }
-        });
-        await Backend.publishOsceStation(st);
-        return;
-      }
-      const loaded = await Data.loadPaper(setId);
-      const doc = JSON.parse(JSON.stringify(loaded.paper));
-      edits.forEach((e, n) => {
-        const kind = kindOf[n], num = questions[n].number;
-        if (kind === 'SBA') {
-          const q = (doc.sba || doc.questions || [])[num - 1]; if (!q) return;
-          if (e.stem != null) q.stem = e.stem;
-          if (e.options) q.options = e.options;
-          if (e.answer != null) q.answer = e.answer;
-          if (e.rationale != null) q.rationale = e.rationale;
-        } else if (kind === 'EMQ') {
-          let seenN = 0;
-          for (const b of (doc.emq || doc.themes || [])) {
-            for (const stm of (b.stems || [])) {
-              if (++seenN === num) {
-                if (e.stem != null) stm.stem = e.stem;
-                if (e.options) b.options = e.options;
-                if (e.answer != null) stm.answer = e.answer;
-                if (e.rationale != null) stm.rationale = e.rationale;
-                return;
-              }
-            }
-          }
-        } else if (kind === 'TF') {
-          let seenN = 0;
-          for (const b of (doc.tf || doc.truefalse || [])) {
-            const list = Array.isArray(b.statements) ? b.statements : [b];
-            for (const stm of list) {
-              if (++seenN === num) {
-                if (e.stem != null) stm.stem = e.stem;
-                /* True is option 0 — see Data.flatten. */
-                if (e.answer != null) stm.answer = e.answer === 0;
-                if (e.rationale != null) stm.rationale = e.rationale;
-                return;
-              }
-            }
-          }
-        }
-      });
-      const meta = { ...loaded.meta, content: doc,
-        sba: Data.countSBA(doc), emq: Data.countEMQ(doc), tf: Data.countTF(doc) };
-      await Backend.publishPaper(meta);
     }
 
     paint();

@@ -57,7 +57,29 @@ const Backend = (() => {
      The bank only needs enough to draw a card, so the counts are computed
      ONCE at publish time and stored alongside; the list then never has to
      ship the questions to tell you how many there are. */
+  /* A MARKING POINT IS A STRING (v145). js/osce.js says so in as many
+     words — "the temptation is to give marking_points a richer shape, an
+     array of objects… would break every station already stored" — and
+     reads them that way everywhere: a heading is a string that starts
+     "# ", the transcript is matched against the text, the points are
+     .join(' ')ed into the speech and AI-examiner hints.
+
+     The editor's review screen wrote them back as { text, marks: 1 }.
+     String() of that is "[object Object]", so a question an editor had
+     touched lost its headings (they became marked points), never matched
+     a spoken answer, and fed "[object Object] [object Object]" to the
+     examiner. The review screen is fixed; this is the guard on both
+     sides of storage so that no caller can do it again, and so that a
+     station it has already happened to reads correctly from now on. */
+  const pointText = p => (p && typeof p === 'object') ? String(p.text ?? '') : String(p ?? '');
+  function withPointStrings(st) {
+    if (!st || !Array.isArray(st.questions)) return st;
+    return Object.assign({}, st, { questions: st.questions.map(q => (q && Array.isArray(q.marking_points))
+      ? Object.assign({}, q, { marking_points: q.marking_points.map(pointText) }) : q) });
+  }
+
   function withOsceCounts(meta) {
+    meta = withPointStrings(meta);
     const qs = meta.questions || [];
     return Object.assign({}, meta, {
       q_count: qs.length,
@@ -361,7 +383,7 @@ const Backend = (() => {
     async function getOsceSearchIndex() { return read('oscestations', []).map(x => ({ id: x.id, search: x.search || '' })); }
     async function getOsceStation(id) {
       const me = await currentUser().catch(() => null);
-      return gateByReview(read('oscestations', []), me).find(x => x.id === id) || null;
+      return withPointStrings(gateByReview(read('oscestations', []), me).find(x => x.id === id) || null);
     }
     async function publishOsceStation(meta) {
       const rec = withOsceCounts(meta);
@@ -1934,7 +1956,7 @@ const Backend = (() => {
       await ensureClient();
       const { data, error } = await sb.from('osce_stations').select('meta').eq('id', id).single();
       if (error) throw new Error(`Could not load that station: ${error.message || error.code || 'read failed'}`);
-      return data?.meta || null;
+      return withPointStrings(data?.meta || null);
     }
     async function publishOsceStation(meta) {
       await ensureClient();

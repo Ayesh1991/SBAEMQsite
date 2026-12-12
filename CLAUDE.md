@@ -263,6 +263,30 @@ lead-in once, a line a statement, the verdict on commit. It is a second
   inverts, silently, with the rationale explaining the wrong answer.
 - The look is CPD's `.cpdr-*` classes, deliberately shared.
 
+## The editor's review screen (v145)
+
+`renderEditorSet` in `js/app.js` — one question at a time, every field
+editable, a live candidate preview beside it.
+
+- **Every field a question has is on screen** — an SBA's lead-in *is* the
+  question. A field shared by several questions (an EMQ theme's options,
+  a T/F block's lead-in) is labelled as shared.
+- **It saves on move-off and on pause**, against a **working copy**, with
+  saves queued one behind another. Never reload the set before saving:
+  `Data.loadPaper` is cached, so a reload hands back the pre-save copy.
+  Saving does not publish (`protect_review_state`); only Submit does, and
+  Submit refuses to publish over a failed save.
+- **Locate a question by `flatten()`'s own rules** —
+  `Data.tfBlocks`/`tfStatements`. A T/F block may keep its statements in
+  `stems`; counting them any other way edits the wrong statement.
+- Write a field back **under the key the source already uses**
+  (`explanation` stays `explanation`).
+
+**An OSCE marking point is a string — always.** `js/osce.js` reads them as
+strings everywhere and rejects objects by design. `withPointStrings` in
+`js/backend.js` converts on read and on write, in both backends. Never
+write `{ text, marks }`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -278,7 +302,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 45 files, summarised
+npm test                                       # all 46 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 

@@ -445,6 +445,15 @@ const Data = (() => {
      other screen lists papers from the light catalogue and never downloads a
      question it is not going to show. */
   let primed = false;
+  /* Put one paper's content in the cache, as it now stands (v145). The
+     editor's review screen saves as it goes; without this, the next view
+     in the same browser read the cached copy from BEFORE the save — and
+     the old review screen, which reloaded before each save, would have
+     written that stale copy straight back over the newer one. */
+  function setContent(paperId, content) {
+    if (paperId && content) fileCache.set('backend:' + paperId, content);
+  }
+
   async function primeContent(force) {
     if (primed && !force) return;
     try {
@@ -486,6 +495,7 @@ const Data = (() => {
   return {
     loadSyllabus, syllabusFor, bustSyllabus, loadManifest, publishedPapers, myPapers, hasEarlierPapers, bustPapers, reloadPapers, papersProblem,
     categoryById, topicPath, classifyByTag,
-    countSBA, countEMQ, countTF, validatePaper, flatten, looksLettered, loadPaper, primeContent
+    countSBA, countEMQ, countTF, validatePaper, flatten, looksLettered, loadPaper, primeContent,
+    setContent, tfBlocks, tfStatements
   };
 })();
