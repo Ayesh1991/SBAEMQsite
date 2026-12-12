@@ -115,9 +115,11 @@ step. Mounting one means releasing the last: `TeaRoom.releasePanel()` and
   `psychiatry`, `anaesthesiology`.
 - Import file formats and what the validator refuses: `data/samples/`.
 - **A bank's read must SELECT `tracks,subject`** — this has been the bug
-  four times (v117, v121, v129, v131). Stamping them on write is half the
-  job; a projection that leaves them out means the filter has nothing to
-  filter on, and the content looks unfiled to every candidate. **Including
+  four times (v117, v121, v129, v131), and the same shape three more
+  (v132 fallbacks, v137 review topic, v144 OSCE `edition` locally).
+  Stamping them on write is half the job; a projection that leaves them
+  out means the filter has nothing to filter on, and the content looks
+  unfiled to every candidate. **Including
   the FALLBACK read** (v132): the degraded path may be slower, never
   looser.
 - **There are five banks and they move together** — papers, OSCE, essays,
@@ -158,6 +160,17 @@ The Part 2 bank is being re-made; the old and new generations run at once.
   most topics are not re-made yet and a switch would hide them.
   `Course.newestEdition(rows, keyOf, earlier)` is the only place that
   decides it. **Two rows with no key are not two editions of one thing.**
+- **An OSCE station's id carries its edition** (v144):
+  `osce-<topic>` for the first, `osce-<topic>--e2` after. Editions need
+  the SAME topic to supersede, and publishing is an upsert on id — so
+  before v144 a second edition **overwrote** the first, and OSCE editions
+  never worked. `--` because a slug can never contain one. The importer
+  **looks up** same-topic-same-edition and reuses that row's id (a
+  correction); anything else is a new row. `Course.stationKey` is the one
+  definition of "the same station" — bank and importer both use it.
+  The second edition is written from topic names only, by another
+  project: **`docs/OSCE-HANDOVER.md`**, fed by the topic-list export,
+  which is a whitelist and must never carry station content.
 - **Editions are on papers and OSCE stations only** — a deliberate
   exception to "the five banks move together", because it is the SBA/EMQ
   bank and the OSCE bank that are being re-made. Essays, cases and decks
@@ -265,7 +278,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 44 files, summarised
+npm test                                       # all 45 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 

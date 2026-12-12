@@ -238,8 +238,14 @@ say('two papers with no topic are each their own thing',
 sec('5. AND THE OSCE MOVE BUTTON IS WIRED AT LAST');
 
 const dev = readFileSync('js/dev-console.js', 'utf8');
-const osceFn = dev.slice(dev.indexOf('async function refreshOscePublished'),
-  dev.indexOf('async function refreshOscePublished') + 3000);
+/* THE WHOLE FUNCTION, not a fixed 3000 characters. v144 added the topic
+   export to this list, the function grew past the window, and the move
+   and archive wiring — still there, at 3250 and 3415 — fell outside it:
+   the test failed for something that had not broken. Slice to where the
+   next function begins. */
+const osceAt = dev.indexOf('async function refreshOscePublished');
+const osceRest = dev.slice(osceAt + 10);
+const osceFn = dev.slice(osceAt, osceAt + 10 + osceRest.search(/\n  (async )?function /));
 /* v132 rendered this button here and wired four other lists. */
 say('the OSCE list listens for its own move button',
   /querySelectorAll\('\[data-move\]'\)/.test(osceFn));

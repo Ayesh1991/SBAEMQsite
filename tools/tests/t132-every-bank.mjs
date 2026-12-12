@@ -47,9 +47,15 @@ BANKS.forEach(([name, p]) => {
    which is how an importer ends up being the one nobody updates. The
    count is deliberately an equality: a sixth importer that invents its
    own way of doing this should fail here. */
+/* 7 since v144: the OSCE paste and Drive importers each called it, and
+   both now go through osceIdentity(), which calls it once — the id an
+   OSCE station gets depends on its edition, so tags, edition and id are
+   settled together in one place. Fewer call sites, the same rule. */
 const stamps = (dev.match(/stampCourse\(/g) || []).length;
 say('all five stamp through the one function, and nothing does it twice',
-  stamps === 8, stamps + ' references (1 definition + 7 calls)');
+  stamps === 7, stamps + ' references (1 definition + 6 calls)');
+say('  OSCE included, through the one place that also settles its id',
+  /async function osceIdentity\(d\) \{\s*\n\s*stampCourse\(d, '#os-import-track'/.test(dev));
 /* Exactly one place writes `.tracks`, and it is inside stampCourse. */
 say('  with exactly one place that writes the tags',
   (dev.match(/\.tracks = \[tk\]/g) || []).length === 1

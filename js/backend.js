@@ -162,7 +162,15 @@ const Backend = (() => {
     // read policy filters on `tracks`, and a policy cannot look inside
     // jsonb it has not indexed. They travel on the card because the bank
     // filters to the candidate's course before it draws anything.
-    'tracks', 'subject'];
+    'tracks', 'subject',
+    // WHICH EDITION, AND WHETHER IT IS PUT AWAY (v144). The cloud select
+    // has carried both since v136; this list was never told, so in local
+    // mode every station read as edition 1 and nothing was ever archived
+    // — the bank showed both editions of a re-made station, and the
+    // importer could not tell a correction from a new edition. The
+    // seventh time a read has dropped the column its filter needs, and
+    // the first time the two backends disagreed about it.
+    'edition', 'archivedAt'];
   const osceCard = m => { const o = {}; OSCE_CARD_KEYS.forEach(k => { if (m[k] != null) o[k] = m[k]; }); return o; };
   /* ---------- Case discussions: the same card/document split ----------
      A case carries every phase's expectations and every viva question WITH

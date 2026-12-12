@@ -1007,7 +1007,7 @@ const OSCE = (() => {
        both are shown. That is the rule the handover brief states. */
     const scoped = (typeof Course !== 'undefined') ? everything.filter(st => Course.fits(st)) : everything;
     const list = (typeof Course !== 'undefined' && Course.newestEdition)
-      ? Course.newestEdition(scoped, st => String(st.topic || '').trim().toLowerCase(), false)
+      ? Course.newestEdition(scoped, Course.stationKey || (st => String(st.topic || '').trim().toLowerCase()), false)
       : scoped;
     /* ARRIVED FROM "THE GAP" ON THE PROGRESS PAGE.
        A module filter is not a bin and not a search: it cuts across both,

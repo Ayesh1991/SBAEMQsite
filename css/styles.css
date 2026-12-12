@@ -7380,3 +7380,6 @@ body.ad-open { overflow: hidden; }
 @media (max-width: 560px) {
   .rpd-score { margin-left: 0; width: 100%; }
 }
+
+/* ---------- OSCE topic export (v144) ---------- */
+.os-topics-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; }

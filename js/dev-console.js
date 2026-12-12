@@ -3204,7 +3204,50 @@ const DevConsole = (() => {
       e.push(`The question marks add up to ${marks}, but "total_marks" says ${d.total_marks}.`);
     return e;
   }
-  const osceId = d => 'osce-' + slug(d.topic || d.source_file || 'station');
+  /* A STATION'S ID, AND WHY IT CARRIES ITS EDITION (v144).
+
+     Until v144 the id was 'osce-' + the topic, and publishing is an
+     upsert on id. Editions require a re-made station to carry the SAME
+     topic as the one it replaces — that is how the bank knows it
+     supersedes it — so the second edition got the first edition's id
+     and OVERWROTE it. Not archived: gone, and any past attempt pointing
+     at that id would have shown the new questions in place of the ones
+     the candidate actually answered. OSCE editions never worked; t136
+     checked the grouping and never imported two stations of one topic.
+
+     So an edition after the first carries it in the id. `--` because a
+     slug can never contain one (runs collapse to a single hyphen), so a
+     station whose topic happens to end "e2" cannot collide with this. A
+     first edition keeps the plain id, so every station published before
+     v144 keeps the id its attempts already point at. */
+  const osceId = (d, ed) => 'osce-' + slug(d.topic || d.source_file || 'station')
+    + ((Number(ed) || 1) > 1 ? '--e' + Number(ed) : '');
+
+  /* UPDATE, OR ADD BESIDE. Same topic AND same edition as something
+     already published is a correction to that station: reuse its id, so
+     the upsert edits it in place. Anything else is a new row. Looking
+     the row up rather than recomputing its id is what keeps stations
+     imported between v136 and v144 — edition 2 under the OLD id scheme
+     — updatable instead of duplicated by their next correction. */
+  function resolveOsceId(d, published) {
+    const key = Course.stationKey(d), ed = Course.editionOf(d);
+    const same = (published || []).find(p => Course.stationKey(p) === key && Course.editionOf(p) === ed);
+    return same ? same.id : osceId(d, ed);
+  }
+
+  /* Tags, then edition, then identity — IN THAT ORDER. The id depends on
+     the edition, and v136's importers stamped the edition only after the
+     id had been fixed. Where nothing names an edition the database
+     defaults the row to 2, so that is written down here explicitly: an id
+     computed for edition 1 and a row stored as edition 2 would disagree
+     about which station this is. */
+  async function osceIdentity(d) {
+    stampCourse(d, '#os-import-track', '#os-import-subject', '#os-import-edition');
+    if (!d.edition) d.edition = 2;
+    const published = (await ctx.Backend.getOsceStations().catch(() => [])) || [];
+    d.id = resolveOsceId(d, published);
+    return d;
+  }
 
   /* ---- collections: the bins a station is filed into ----
      The list lives in app_config so it can be changed without a deploy;
@@ -3884,6 +3927,63 @@ const DevConsole = (() => {
     });
   }
 
+  /* THE TOPIC LIST, AND ONLY THE TOPIC LIST (v144).
+
+     The second edition of the OSCE bank is written as original stations
+     from primary sources, by a separate project, one topic at a time —
+     see docs/OSCE-HANDOVER.md. It needs the topics, spelled EXACTLY as
+     they are stored: a re-made station supersedes the old one only if
+     its topic matches (Course.stationKey), and copying 595 by hand is
+     how one gets a stray capital and turns into a duplicate.
+
+     WHAT IS NOT IN IT IS THE POINT. The existing stations were written
+     by other people. A topic name is not anybody's work; a scenario, a
+     question or a marking point is. The cards this list is drawn from
+     CARRY the scenario, so the export is built from named fields — a
+     whitelist — and never by serialising a card. A field added to the
+     card later cannot leak into this file by accident.
+
+     One row per TOPIC, not per station: that is the unit the project
+     writes, and a topic with both editions is one job, already done. */
+  function osceTopicRows(list, cname, courses) {
+    const cn = id => (courses || []).find(c => c.id === id)?.short || id || '';
+    const by = new Map();
+    (list || []).forEach(st => {
+      const k = Course.stationKey(st); if (!k) return;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(st);
+    });
+    return [...by.values()].map(group => {
+      const live = group.filter(st => !Course.isArchived(st));
+      const top = (live.length ? live : group).slice()
+        .sort((a, b) => Course.editionOf(b) - Course.editionOf(a))[0];
+      const eds = [...new Set(group.map(st => Course.editionOf(st)))].sort();
+      const remade = live.some(st => Course.editionOf(st) >= 2);
+      return {
+        /* The stored spelling of the OLDEST edition: that is the string
+           the new station has to match. */
+        topic: String(group.slice().sort((a, b) => Course.editionOf(a) - Course.editionOf(b))[0].topic || '').trim(),
+        collection: cname(top.collection || ''),
+        course: (top.tracks || []).map(cn).join(' / '),
+        subject: top.subject || '',
+        editions: eds.join(' + '),
+        status: remade ? 're-made' : 'to re-make'
+      };
+    }).sort((a, b) => (a.status === b.status ? a.topic.localeCompare(b.topic) : a.status === 'to re-make' ? -1 : 1));
+  }
+  function downloadOsceTopics(list, cname, courses) {
+    const rows = osceTopicRows(list, cname, courses);
+    const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const cols = ['topic', 'collection', 'course', 'subject', 'editions', 'status'];
+    const csv = [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `aureum-osce-topics-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return csv;
+  }
+
   async function refreshOscePublished(view) {
     const list = (await ctx.Backend.getOsceStations().catch(() => [])) || [];
     const host = view.querySelector('#os-published'); if (!host) return;
@@ -3891,7 +3991,11 @@ const DevConsole = (() => {
     const colls = await osceCollections();
     const courses = await moveCourses();
     const cname = id => id ? (colls.find(c => c.id === id)?.label || id) : '—';
-    host.innerHTML = list.length ? `<div class="table-scroll"><table class="table">
+    host.innerHTML = list.length ? `<div class="os-topics-bar">
+        <button class="btn btn-ghost btn-sm" id="os-topics-csv">⬇ Topic list for the second edition</button>
+        <span class="tiny muted">Topic names only — the input for <code>docs/OSCE-HANDOVER.md</code>.
+          No scenario, question or marking point leaves AUREUM in it.</span>
+      </div><div class="table-scroll"><table class="table">
       <thead><tr><th>Station</th><th>Course</th><th>Collection</th><th>Questions</th><th>Edition</th><th></th></tr></thead>
       <tbody>${list.map(v => `<tr><td>${ctx.esc(v.topic || v.id)}</td>
         <td class="muted">${tagCell(v, courses)}</td>
@@ -3903,6 +4007,8 @@ const DevConsole = (() => {
             <button class="link-btn" data-arch="${ctx.esc(v.id)}" data-arch-table="osce_stations" data-arch-to="${Course.isArchived(v) ? '0' : '1'}">${Course.isArchived(v) ? 'restore' : 'archive'}</button>
             <button class="link-btn qr-danger" data-unpub-osce="${ctx.esc(v.id)}">unpublish</button></td></tr>`).join('')}</tbody>
     </table></div>` : `<p class="muted">No OSCE stations published yet.</p>`;
+    host.querySelector('#os-topics-csv')?.addEventListener('click', () =>
+      downloadOsceTopics(list, cname, courses));
     /* The published list is CARDS — no questions, so the bank loads in a few
        KB. The editor needs the whole station, so it is fetched here. */
     host.querySelectorAll('[data-edit-osce]').forEach(b => b.addEventListener('click', async () => {
@@ -3950,8 +4056,12 @@ const DevConsole = (() => {
       let doc = f.paper || f.deck || null;
       if (!doc && f.id) { try { const r = await fetch(`${ctx.cfg.drive.apiBase}?action=file&id=${encodeURIComponent(f.id)}`); doc = await r.json(); } catch { doc = null; } }
       if (doc && Array.isArray(doc.questions) && doc.scenario && validateOsce(doc).length === 0) {
-        doc.id = osceId(doc);
-        if (!have.has(doc.id)) staged.push(doc);
+        /* "Already published" means the same topic AND the same edition.
+           Keyed on topic alone, a re-made station read as a duplicate of
+           the one it replaces and was never offered at all. */
+        const pick = Number(document.querySelector('#os-import-edition')?.value) || 2;
+        const probe = { ...doc, edition: doc.edition || pick };
+        if (!have.has(resolveOsceId(probe, published))) staged.push(doc);
       }
     }
     status.innerHTML = `${files.length} file${files.length !== 1 ? 's' : ''} · <strong>${staged.length} new station${staged.length !== 1 ? 's' : ''}</strong>`;
@@ -3974,7 +4084,8 @@ const DevConsole = (() => {
         /* And which course, if the toolbar is asking. An explicit answer
            always wins; with the control hidden the backend stamps the
            editor's own course. */
-        stampCourse(d, '#os-import-track', '#os-import-subject', '#os-import-edition');
+        delete d.id;
+        await osceIdentity(d);
         await ctx.Backend.publishOsceStation(d);
         if (typeof OSCE !== 'undefined') { OSCE.bustStations(); OSCE.bustCollections?.(); }
         msg.textContent = '✓ Published to the OSCE tab.'; msg.className = 'dev-row-msg good';
@@ -3987,10 +4098,12 @@ const DevConsole = (() => {
     const ta = document.getElementById('os-paste'), out = document.getElementById('os-paste-result');
     let d; try { d = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<p class="bad">Invalid JSON: ${ctx.esc(e.message)}</p>`; return; }
     const errs = validateOsce(d); if (errs.length) { out.innerHTML = `<p class="bad">${errs.map(ctx.esc).join('<br>')}</p>`; return; }
-    d.id = osceId(d);
     if (d.collection == null) d.collection = document.getElementById('os-import-coll')?.value || '';
-    stampCourse(d, '#os-import-track', '#os-import-subject', '#os-import-edition');
-    try { await ctx.Backend.publishOsceStation(d); if (typeof OSCE !== 'undefined') OSCE.bustStations();
+    /* A file's own "id" is not trusted: the station-writer guide asks for
+       one, but an id that collides would overwrite somebody else's
+       station, so AUREUM derives it. */
+    delete d.id;
+    try { await osceIdentity(d); await ctx.Backend.publishOsceStation(d); if (typeof OSCE !== 'undefined') OSCE.bustStations();
       out.innerHTML = `<p class="good">✓ Published “${ctx.esc(d.topic)}”.</p>`;
       await refreshOscePublished(document.getElementById('view'));
     } catch (e) { out.innerHTML = `<p class="bad">${ctx.esc(e.message || e)}</p>`; }
