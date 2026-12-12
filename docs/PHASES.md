@@ -1075,6 +1075,86 @@ corrected — the v139 entry above is left as it was written.
 
 ---
 
+## v144 — The OSCE second edition, end to end
+
+The OSCE bank is to be re-made the way the papers are: as a second
+edition, written from primary sources. `docs/OSCE-HANDOVER.md` is the
+brief for the separate project that writes the stations — topic names
+in, original stations out.
+
+Writing it turned up a bug that would have destroyed data the first time
+anybody followed it.
+
+### OSCE editions never worked
+
+A station's id was `'osce-' + topic`, and publishing is an upsert on id.
+Editions require a re-made station to carry the **same topic** as the one
+it replaces — that is how the bank knows it supersedes it. So the second
+edition got the first edition's id and **overwrote it**: not archived,
+gone, and any past attempt pointing at that id would have shown the new
+questions in place of the ones the candidate answered — exactly the harm
+v136 was built to prevent. The Drive scan, keyed on the same id, read a
+re-made station as already published and never offered it at all.
+
+t136 tested the grouping (`Course.newestEdition` keyed on topic) and never
+imported two stations of one topic. That is the gap between testing a
+rule and testing what happens when it is used.
+
+Now an edition after the first carries it in the id —
+`osce-shoulder-dystocia--e2`. `--` because a slug can never contain one,
+so a station whose topic happens to end "e2" cannot collide. A first
+edition keeps the plain id, so **every station published before v144
+keeps the id its attempts already point at.**
+
+**Update, or add beside.** Same topic and same edition as a published
+station is a correction: the importer *looks that row up* and reuses its
+id. Anything else is a new row. Looking it up rather than recomputing it
+is what keeps stations imported between v136 and v144 — edition 2 under
+the old id scheme — correctable instead of duplicated.
+
+The order is now tags, then edition, then identity: the id depends on the
+edition, and v136 stamped the edition only after the id had been fixed.
+Where nothing names an edition the database defaults the row to 2, so
+that is written explicitly — an id computed for edition 1 and a row
+stored as 2 would disagree about which station this is.
+
+`Course.stationKey` is the one definition of "the same station", used by
+both the bank and the importer. Two normalisations would let a station
+supersede in one and read as unrelated in the other.
+
+### The seventh dropped column
+
+The cloud OSCE read has carried `edition` and `archived_at` since v136.
+The local card's key list was never told, so locally every station read
+as edition 1 and nothing was ever archived. The seventh time a read has
+dropped the column its filter needs, and the first time the two backends
+disagreed about it.
+
+### The topic list, and nothing but the topic list
+
+**Developer → OSCE → ⬇ Topic list for the second edition** exports one
+row per *topic* — `topic, collection, course, subject, editions, status`
+— with the work still to do first. The writing project needs the topics
+spelled exactly as stored, and copying 595 by hand is how one gets a
+stray capital and becomes a duplicate.
+
+**What is not in it is the point.** The existing stations were written by
+other people. A topic name is not anybody's work; a scenario, a question
+or a marking point is. The cards the list is drawn from *carry* the
+scenario, so the export is built from named fields — a whitelist — and
+never by serialising a card. t144 asserts the file contains no station
+content at all.
+
+### The brief can be believed
+
+A handover document is pasted into another project and trusted there,
+where nobody can see this code. So t144 runs the brief's worked example
+through the **real** `validateOsce`, and checks each rule it states — the
+topic-matching table row by row, "a supplied id is ignored", "the file's
+edition wins", "marks must add up" — against the code that enforces it.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script

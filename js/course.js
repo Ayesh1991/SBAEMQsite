@@ -333,6 +333,15 @@ const Course = (() => {
       return editionOf(r) === best.get(k);
     });
   }
+  /* WHAT MAKES TWO OSCE STATIONS "THE SAME STATION" (v144). Stations are
+     not filed under a curriculum topicId the way papers are, so it is
+     their topic text, trimmed and lower-cased. ONE definition, because
+     two places ask it — the bank, deciding which edition to show, and
+     the importer, deciding whether a file updates a row or adds one —
+     and if they normalised differently a re-made station would supersede
+     the old one in the bank while being filed as unrelated on import. */
+  const stationKey = st => String((st && st.topic) || '').trim().toLowerCase();
+
   /** Is there anything older to offer? Decides whether the link is drawn. */
   const hasEarlier = (rows, keyOf) =>
     (rows || []).filter(r => !isArchived(r)).length > newestEdition(rows, keyOf, false).length;
@@ -443,7 +452,7 @@ const Course = (() => {
   }
 
   return { load, bust, live, all, byId, mine, current, currentId, statusOf, isActive,
-    fits, fitsSubject, editionOf, isArchived, newestEdition, hasEarlier, remakeBacklog,
+    fits, fitsSubject, editionOf, isArchived, newestEdition, hasEarlier, remakeBacklog, stationKey,
     subjects, hasSubjects, subjectName, stageName, choose,
     positions, positionsFor,
     remember, claimPending,
