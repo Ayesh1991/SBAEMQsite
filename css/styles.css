@@ -2559,6 +2559,11 @@ textarea.nc-input { min-height: 90px; resize: vertical; }
 .tw-q-kind { font-size: .6rem; font-weight: 700; letter-spacing: .08em; padding: 2px 7px; border-radius: 999px;
   background: rgba(94,234,212,.14); color: var(--teal); }
 .tw-q-more { margin-left: auto; color: var(--ink-3); }
+/* v143: the question is open by default, so the label says what clicking
+   will DO — "show the question" on something already showing was wrong.
+   From CSS rather than JS so a repaint can never leave it out of step. */
+.tw-q[open] > summary .tw-q-more::after { content: 'hide'; }
+.tw-q:not([open]) > summary .tw-q-more::after { content: 'show the question'; }
 .tw-q-body { padding: 4px 12px 12px; font-size: .82rem; }
 .tw-q-theme { font-weight: 650; margin: 0 0 4px; }
 .tw-q-stem { margin: 0 0 6px; line-height: 1.5; }

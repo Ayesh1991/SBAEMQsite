@@ -80,6 +80,14 @@ you just left. v128 made this mistake and v138 made it again — t124 and
 t128 both refuse it. The way into a group from the feed is the badge on
 each post, which links to that group's page.
 
+**A shared question is shown open but fetched lazily** (v143). The list
+read deliberately leaves the question and rationale out — they are the
+heaviest fields, and egress is the bill. `observeQuestions()` fetches
+each as it comes near the screen. **Never fill on the `toggle` alone**:
+a `<details open>` fires it on insertion, so every repaint would fetch
+every question. A fetched one lives on the post object, so a repaint
+draws it from there — no refetch, no *Loading…* flash on every like.
+
 The list and the poll must ask the same question, or a group's new post
 appears on reload and never live. **Posting takes the room from the open
 wall** — but that needs a view, so the Discuss picker under a question
@@ -253,7 +261,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 43 files, summarised
+npm test                                       # all 44 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 

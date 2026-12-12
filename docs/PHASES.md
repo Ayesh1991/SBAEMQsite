@@ -1019,6 +1019,47 @@ would drift the first time either was restyled.
 
 ---
 
+## v143 — The question in the post, and a way out of a group
+
+### The question is shown, not hidden
+
+A question shared to the wall was collapsed behind *show the question*,
+so everybody being asked about it had to click to see what they were
+being asked. On Facebook the thing being discussed is in the post; here
+it now is too — stem, options, the answer, the reasoning and the hook,
+open by default, with *hide* to fold it away.
+
+**But the collapse was not an accident, and the reason for it stands.**
+The question snapshot and its rationale are the heaviest fields on a
+post. The list read leaves them out on purpose (the `EGRESS` note in
+`js/backend.js`), and Supabase egress is the bill the sponsor pre-roll
+exists to pay.
+
+So the questions are shown open and **fetched as they come near the
+screen** — an `IntersectionObserver` 400px ahead, so one has usually
+arrived before the reader gets there. Measured on a 25-post wall: **5
+fetched on load**, the rest one by one as they are scrolled to. What
+loads is what is read.
+
+Rendering `<details open>` alone would have been the wrong fix: a
+`<details>` inserted already open fires its `toggle`, and the toggle
+handler fetches — so every repaint would have fetched all 25. The
+handler now fetches only for a shell near the screen, and the observer
+does the rest.
+
+**A repaint is not a reload.** Every poll and every like repaints the
+whole wall. A fetched question lives on the post object afterwards, so
+the repaint draws it from there — no second fetch, and no *Loading…*
+rippling down the feed each time somebody taps Like.
+
+### A way out of a group
+
+Every page one level down has a way back — a paper has *← Theory*, the
+not-a-member page has *← Your groups* — and the group page itself did
+not. It has one now, above the title where the others sit.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script
