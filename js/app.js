@@ -19,7 +19,9 @@
 
   const routes = [
     { re: /^#?\/?$/, fn: renderLanding, public: true },
-    { re: /^#\/auth$/, fn: renderAuth, public: true },
+    { re: /^#\/auth$/, fn: () => renderAuth(), public: true },
+    { re: /^#\/auth\/forgot$/, fn: () => renderAuth('forgot'), public: true },
+    { re: /^#\/auth\/link$/, fn: renderAuthLink, public: true },
     { re: /^#\/dashboard$/, fn: renderDashboard },
     { re: /^#\/library$/, fn: renderLibrary },
     { re: /^#\/library\/notes$/, fn: renderLibraryNotes },
@@ -147,10 +149,10 @@
     try { OSCE?.releaseScroll?.(); } catch {}
     Quiz.destroy();
     if (_lastHash) _scroll[_lastHash] = window.scrollY;   // save the outgoing page's position
-    const hash = location.hash || '#/';
-    // Supabase recovery links land with tokens in the hash — let the client
-    // consume them and wait for the PASSWORD_RECOVERY event (below).
-    if (/access_token=|type=recovery/.test(hash)) { renderResetPassword(); return; }
+    /* An email link (confirmation, reset, or an expired one) is read here,
+       its tokens taken out of the address bar, and sent to #/auth/link —
+       on first load and on a link pasted into an open tab alike. */
+    const hash = takeAuthLink() ? '#/auth/link' : (location.hash || '#/');
     const match = routes.find(r => r.re.test(hash));
     if (!match) { location.hash = '#/'; return; }
     const user = await cachedUser();
@@ -472,13 +474,25 @@
     });
 
     try {
-      await Data.loadSyllabus();
-      const papers = await Data.myPapers();
-      let sba = 0, emq = 0;
-      papers.forEach(p => { sba += (p.sba || 0); emq += (p.emq || 0); });
+      /* WHAT SOMEBODY DECIDING WHETHER TO SIGN UP IS SHOWN (v146). Before
+         section 41 a signed-out visitor could read the whole bank, so the
+         landing page simply counted it. Now they cannot — rightly — and
+         are given the size of the bank as numbers from public_counts(),
+         which is all a landing page ever needed. A member's count is
+         still of what they can actually open. */
+      let n = 0, sba = 0, emq = 0;
+      if (user) {
+        await Data.loadSyllabus();
+        const papers = await Data.myPapers();
+        n = papers.length;
+        papers.forEach(p => { sba += (p.sba || 0); emq += (p.emq || 0); });
+      } else {
+        const c = await Backend.publicCounts();
+        n = c.papers; sba = c.sba; emq = c.emq;
+      }
       const host = document.getElementById('hero-stats');
       if (host) host.innerHTML = `
-        <div class="hero-stat"><strong>${papers.length}</strong><span>Papers</span></div>
+        <div class="hero-stat"><strong>${n}</strong><span>Papers</span></div>
         <div class="hero-stat"><strong>${sba}</strong><span>SBA questions</span></div>
         <div class="hero-stat"><strong>${emq}</strong><span>EMQ items</span></div>`;
     } catch { /* decorative */ }
@@ -486,40 +500,177 @@
 
   /* ================= auth ================= */
 
+  /* EMAIL LINKS (v147). Supabase's links arrive as #access_token=…&type=…
+     or #error=…. Before v147 every one of them — a sign-up confirmation
+     included — matched one regex and was shown "Choose a new password",
+     and an expired link fell through to the landing page with no word of
+     explanation. Now the link is read ONCE (AuthKit.readLink), the tokens
+     are taken out of the address bar and the history at once, and the
+     link's own `type` decides the screen. The Supabase client no longer
+     reads the URL itself (detectSessionInUrl: false) — when it did, it
+     cleared the hash, which fired a hashchange, which raced the screen
+     this code had just drawn. */
+  let authLink = null;
+  function takeAuthLink() {
+    const l = AuthKit.readLink();
+    if (!l) return false;
+    authLink = l;
+    history.replaceState(null, '', location.pathname + '#/auth/link');
+    return true;
+  }
+
+  const authCard = inner => `
+    <section class="page narrow auth-page" data-animate>
+      <div class="auth-card">${inner}</div>
+    </section>`;
+
+  /* Where people read their mail, for the "Open Gmail" button. */
+  function inboxFor(email) {
+    const d = String(email || '').split('@')[1] || '';
+    if (/^(gmail|googlemail)\.com$/.test(d)) return { name: 'Gmail', url: 'https://mail.google.com/' };
+    if (/^(outlook|hotmail|live|msn)\.com$/.test(d)) return { name: 'Outlook', url: 'https://outlook.live.com/mail/' };
+    if (/^(yahoo|ymail)\.com$/.test(d)) return { name: 'Yahoo Mail', url: 'https://mail.yahoo.com/' };
+    if (/^(icloud|me)\.com$/.test(d)) return { name: 'iCloud Mail', url: 'https://www.icloud.com/mail' };
+    return null;
+  }
+  const inboxButton = email => { const i = inboxFor(email);
+    return i ? `<a class="btn btn-gold btn-block" href="${i.url}" target="_blank" rel="noopener">Open ${i.name}</a>` : ''; };
+
+  /** The one place an auth error becomes words on a screen. */
+  function showAuthError(box, err) {
+    const f = AuthKit.friendly(err);
+    box.textContent = f.message; box.hidden = false;
+    return f.kind;
+  }
+
+  async function renderAuthLink() {
+    const link = authLink; authLink = null;   // consumed: a reload must not replay it
+    if (!link) { location.hash = '#/auth'; return; }
+    renderNav(null);
+    if (link.kind === 'error') { renderLinkProblem(link); return; }
+    view.innerHTML = authCard(`<div class="verify-card"><span class="ak-spin" aria-hidden="true"></span>
+      <h1 class="page-title">Checking your link…</h1></div>`);
+    try { await Backend.acceptAuthLink(link); }
+    catch (err) { renderLinkProblem({ kind: 'error', code: 'otp_expired', description: String(err?.message || ''), was: link.kind }); return; }
+    invalidateUser();
+    if (link.kind === 'recovery') { renderResetPassword(); return; }
+    await renderEmailConfirmed(link.kind);
+  }
+
+  /* A link that has expired or been used is the commonest way a sign-up
+     dies: the email sat in spam for a day, or the phone's mail app opened
+     it once to preview it. So the page that says so is also the page that
+     sends a new one. */
+  function renderLinkProblem(link) {
+    const was = link.was || '';
+    const expired = /expired|invalid|otp|used/i.test(link.code + ' ' + link.description) || !link.code;
+    view.innerHTML = authCard(`
+      <div class="verify-card"><div class="verify-icon">⌛</div>
+      <h1 class="page-title" id="link-problem">${expired ? 'This link has expired' : 'This link didn\'t work'}</h1>
+      <p class="muted">Email links work once, and only for a limited time. Enter your email and we'll send a fresh one.</p></div>
+      <form id="relink-form" novalidate>
+        <label class="field"><span>Email address</span>
+          <input type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required></label>
+        <p class="form-error" id="relink-error" role="alert" hidden></p>
+        <button class="btn ${was === 'signup' ? 'btn-ghost' : 'btn-gold'} btn-block" type="submit" data-want="reset" id="relink-reset">Send a new password-reset link</button>
+        <button class="btn ${was === 'signup' ? 'btn-gold' : 'btn-ghost'} btn-block" type="submit" data-want="verify" id="relink-verify">Resend my verification email</button>
+        <p class="ak-sent" id="relink-sent" role="status" hidden></p>
+      </form>
+      <p class="auth-swap"><a href="#/auth">← Back to sign in</a></p>`);
+    FX.viewIn(view);
+    const form = view.querySelector('#relink-form');
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = e.submitter || form.querySelector('#relink-reset');
+      const email = String(new FormData(form).get('email') || '').trim();
+      const errBox = view.querySelector('#relink-error'), sent = view.querySelector('#relink-sent');
+      errBox.hidden = true; sent.hidden = true;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { showAuthError(errBox, 'invalid email'); return; }
+      btn.disabled = true;
+      try {
+        if (btn.dataset.want === 'verify') await Backend.resendVerification(email);
+        else await Backend.requestPasswordReset(email);
+        sent.textContent = `If an account exists for ${email}, a new link is on its way. Check spam too.`;
+        sent.hidden = false;
+        AuthKit.cooldown(btn, 60);
+      } catch (err) { showAuthError(errBox, err); btn.disabled = false; }
+    });
+  }
+
+  async function renderEmailConfirmed(kind) {
+    /* The course chosen on the sign-up form was remembered, not written —
+       there was no user yet to own the enrolment. Before v147 it was
+       claimed only on a sign-in through the form, and a confirmation link
+       signs people in without one, so a candidate who confirmed by link
+       lost the course they had picked. */
+    try { Course.bust(); await Course.load(); await Course.claimPending(); } catch { /* the account still works */ }
+    let user = null;
+    try { user = await Backend.currentUser(); } catch {}
+    const pending = user && user.status && user.status !== 'approved';
+    const changed = kind === 'email_change';
+    view.innerHTML = authCard(`
+      <div class="verify-card" id="email-confirmed">
+        <div class="verify-icon">✅</div>
+        <h1 class="page-title">${changed ? 'New email confirmed' : 'Email confirmed'}</h1>
+        <p class="muted">${changed ? 'Your account now uses your new address.'
+          : pending ? 'Your account is ready. One more step: the site owner reviews every new registration, and you\'ll have full access as soon as you\'re approved.'
+          : 'Your account is ready.'}</p>
+        <a class="btn btn-gold btn-block" href="#/dashboard">${pending ? 'Continue' : 'Go to my dashboard'}</a>
+      </div>`);
+    FX.viewIn(view);
+  }
+
   function renderResetPassword() {
     renderNav(null);
-    view.innerHTML = `
-      <section class="page narrow auth-page" data-animate>
-        <div class="auth-card">
-          <h1 class="page-title">Choose a new password</h1>
-          <p class="muted">You followed a valid reset link — set your new password below.</p>
-          <form id="reset-form" novalidate>
-            <label class="field"><span>New password</span>
-              <input type="password" name="p1" autocomplete="new-password" placeholder="At least 8 characters" required></label>
-            <label class="field"><span>Confirm new password</span>
-              <input type="password" name="p2" autocomplete="new-password" placeholder="Repeat it" required></label>
-            <p class="form-error" id="reset-error" role="alert" hidden></p>
-            <button class="btn btn-gold btn-block" type="submit">Set new password</button>
-          </form>
-        </div>
-      </section>`;
+    /* Named only once the link's own session is read — the page's last
+       user may be somebody else who was signed in on this tab. */
+    view.innerHTML = authCard(`
+      <h1 class="page-title">Choose a new password</h1>
+      <p class="muted" id="reset-who">Set a new password for your account.</p>
+      <form id="reset-form" novalidate>
+        <label class="field"><span>New password</span>
+          <input type="password" name="p1" autocomplete="new-password" placeholder="At least ${AuthKit.MIN} characters" required></label>
+        <label class="field"><span>Confirm new password</span>
+          <input type="password" name="p2" autocomplete="new-password" placeholder="Repeat it" required></label>
+        <label class="ak-check"><input type="checkbox" name="others" checked>
+          <span>Sign me out on every other device — recommended if you think someone else knew your password.</span></label>
+        <p class="form-error" id="reset-error" role="alert" hidden></p>
+        <button class="btn btn-gold btn-block" type="submit">Set new password</button>
+      </form>`);
     FX.viewIn(view);
-    view.querySelector('#reset-form').addEventListener('submit', async e => {
+    const form = view.querySelector('#reset-form');
+    Backend.currentUser().then(u => {
+      const el = view.querySelector('#reset-who');
+      if (u?.email && el) el.innerHTML = `Set a new password for <strong>${esc(u.email)}</strong>.`;
+      form._hints = { email: u?.email || '', name: u?.name || '' };
+    }).catch(() => {});
+    AuthKit.wirePassword(form.p1, { meter: true, hints: () => form._hints || {} });
+    AuthKit.wirePassword(form.p2);
+    form.addEventListener('submit', async e => {
       e.preventDefault();
-      const f = new FormData(e.target), errBox = view.querySelector('#reset-error');
+      const f = new FormData(form), errBox = view.querySelector('#reset-error');
       errBox.hidden = true;
-      if (String(f.get('p1')).length < 8) { errBox.textContent = 'Password must be at least 8 characters.'; errBox.hidden = false; return; }
-      if (f.get('p1') !== f.get('p2')) { errBox.textContent = 'The two passwords do not match.'; errBox.hidden = false; return; }
-      const btn = e.target.querySelector('button'); btn.disabled = true;
+      const r = AuthKit.strength(f.get('p1'), form._hints || {});
+      if (!r.ok) { errBox.textContent = r.problems[0]; errBox.hidden = false; form.p1.focus(); return; }
+      if (f.get('p1') !== f.get('p2')) { errBox.textContent = 'The two passwords do not match.'; errBox.hidden = false; form.p2.focus(); return; }
+      const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
       try {
         await Backend.updatePassword(f.get('p1'));
+        let others = false;
+        if (f.get('others')) { try { await Backend.signOutOthers(); others = true; } catch { /* the password is changed either way */ } }
+        invalidateUser();
         view.querySelector('.auth-card').innerHTML = `
-          <div class="verify-icon">🔐</div>
-          <h1 class="page-title">Password updated</h1>
-          <p class="muted">You're signed in with your new password.</p>
-          <a class="btn btn-gold btn-block" href="#/dashboard">Go to dashboard</a>`;
-        history.replaceState(null, '', location.pathname + '#/dashboard');
-      } catch (err) { errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false; }
+          <div class="verify-card" id="reset-done">
+            <div class="verify-icon">🔐</div>
+            <h1 class="page-title">Password updated</h1>
+            <p class="muted">You're signed in with your new password.${others ? ' Every other device has been signed out.' : ''}</p>
+            <a class="btn btn-gold btn-block" href="#/dashboard">Go to my dashboard</a>
+          </div>`;
+      } catch (err) {
+        const kind = showAuthError(errBox, err);
+        btn.disabled = false; btn.textContent = 'Set new password';
+        if (kind === 'expired') errBox.insertAdjacentHTML('beforeend', ' <a href="#/auth/forgot" id="reset-again">Request a new link</a>');
+      }
     });
   }
 
@@ -541,9 +692,12 @@
     view.querySelector('#gate-signout').addEventListener('click', async () => { await Backend.signOut(); try { Course.bust(); } catch {} location.hash = '#/'; });
   }
 
-  async function renderAuth() {
+  async function renderAuth(startMode) {
     if (await Backend.currentUser()) { location.hash = '#/dashboard'; return; }
-    let mode = 'signin';
+    let mode = startMode === 'forgot' ? 'forgot' : 'signin';
+    /* What the candidate typed follows them between the three forms, so
+       "Forgot password?" never asks for an email they just entered. */
+    const typed = { email: '', name: '', position: '', course: '' };
     let regOpen = true;
     try { regOpen = await Backend.getRegistrationOpen(); } catch { regOpen = true; }
     /* Which exams are open. With one, the picker draws nothing and the
@@ -554,6 +708,27 @@
        choice, so the sign-up form is untouched until a second one opens. */
     const coursePick = Course.picker('', 'course');
     const posOptions = list => (list || []).map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+    const go = m => { mode = m; paint(); FX.viewIn(view); };
+    const emailField = (label = 'Email address') => `
+      <label class="field"><span>${label}</span>
+        <input type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"
+          placeholder="you@example.com" value="${esc(typed.email)}" required></label>
+      <p class="ak-hint" id="email-hint" hidden></p>`;
+    /* "gmial.com" is a sign-up that never receives its confirmation, and
+       a support message three days later. One tap fixes it. */
+    function wireEmailHint(form) {
+      const input = form.email, hint = form.querySelector('#email-hint');
+      if (!input || !hint) return;
+      const check = () => {
+        const s = AuthKit.suggestEmail(input.value);
+        hint.hidden = !s;
+        if (s) hint.innerHTML = `Did you mean <button type="button" id="email-fix">${esc(s)}</button>?`;
+      };
+      input.addEventListener('blur', check);
+      input.addEventListener('input', () => { typed.email = input.value.trim(); if (!hint.hidden) check(); });
+      hint.addEventListener('click', e => { if (!e.target.closest('#email-fix')) return;
+        input.value = e.target.textContent; typed.email = input.value; hint.hidden = true; input.focus(); });
+    }
 
     function paint() {
       if (mode === 'signup' && !regOpen) {
@@ -566,52 +741,19 @@
               <button class="btn btn-gold btn-block" id="reg-back">Back to sign in</button>
             </div>
           </section>`;
-        view.querySelector('#reg-back').addEventListener('click', () => { mode = 'signin'; paint(); FX.viewIn(view); });
+        view.querySelector('#reg-back').addEventListener('click', () => go('signin'));
         return;
       }
-      if (mode === 'forgot') {
-        view.innerHTML = `
-          <section class="page narrow auth-page" data-animate>
-            <div class="auth-card">
-              <h1 class="page-title">Reset your password</h1>
-              <p class="muted">Enter your account email — we'll send you a secure link to set a new password.</p>
-              <form id="forgot-form" novalidate>
-                <label class="field"><span>Email address</span>
-                  <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
-                <p class="form-error" id="forgot-error" role="alert" hidden></p>
-                <button class="btn btn-gold btn-block" type="submit">Send reset link</button>
-              </form>
-              <p class="auth-swap"><a href="#" id="forgot-back">← Back to sign in</a></p>
-            </div>
-          </section>`;
-        view.querySelector('#forgot-back').addEventListener('click', e => { e.preventDefault(); mode = 'signin'; paint(); FX.viewIn(view); });
-        view.querySelector('#forgot-form').addEventListener('submit', async e => {
-          e.preventDefault();
-          const errBox = view.querySelector('#forgot-error');
-          const email = new FormData(e.target).get('email');
-          const btn = e.target.querySelector('button'); btn.disabled = true;
-          try {
-            await Backend.requestPasswordReset(email);
-            view.querySelector('.auth-card').innerHTML = `
-              <div class="verify-icon">📮</div>
-              <h1 class="page-title">Check your inbox</h1>
-              <p class="muted">If an account exists for <strong>${esc(email)}</strong>, a password-reset link is on its way.
-                Open it on this device to choose a new password.</p>
-              <p class="tiny muted">The link can take a minute — check spam too.</p>`;
-          } catch (err) { errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false; }
-        });
-        return;
-      }
-      view.innerHTML = `
-        <section class="page narrow auth-page" data-animate>
-          <div class="auth-card">
-            <h1 class="page-title">${mode === 'signin' ? 'Welcome back' : 'Create your profile'}</h1>
-            <p class="muted">${mode === 'signin' ? 'Sign in to continue your preparation.' : 'Your progress, streaks and analytics live in this profile.'}
+      if (mode === 'forgot') { paintForgot(); return; }
+      const signup = mode === 'signup';
+      view.innerHTML = authCard(`
+            <h1 class="page-title">${signup ? 'Create your profile' : 'Welcome back'}</h1>
+            <p class="muted">${signup ? 'Your progress, streaks and analytics live in this profile.' : 'Sign in to continue your preparation.'}
               ${Backend.mode === 'local' ? '<br><span class="tiny">This deployment stores accounts in this browser.</span>' : ''}</p>
             <form id="auth-form" novalidate>
-              ${mode === 'signup' ? `
+              ${signup ? `
                 <label class="field"><span>Full name</span>
-                  <input type="text" name="name" autocomplete="name" placeholder="Dr. Nimali Perera" required></label>
+                  <input type="text" name="name" autocomplete="name" placeholder="Dr. Nimali Perera" value="${esc(typed.name)}" required></label>
                 ${/* THE COURSE IS ASKED BEFORE THE GRADE, because the grade
                       depends on it: a final MBBS candidate is a student, not
                       a registrar, and the list below is the chosen course's
@@ -632,20 +774,29 @@
                   <select name="position" id="auth-position"${coursePick ? ' disabled' : ''}>
                     ${coursePick ? '<option value="">Choose your course first</option>' : posOptions(Course.positions())}
                   </select></label>` : ''}
-              <label class="field"><span>Email address</span>
-                <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
-              <label class="field"><span>Password</span>
-                <input type="password" name="password" autocomplete="${mode === 'signin' ? 'current-password' : 'new-password'}"
-                  placeholder="${mode === 'signup' ? 'At least 8 characters' : '••••••••'}" required></label>
+              ${emailField()}
+              <label class="field">
+                <span class="ak-row">Password${signup ? '' : ' <a href="#" id="auth-forgot">Forgot password?</a>'}</span>
+                <input type="password" name="password" autocomplete="${signup ? 'new-password' : 'current-password'}"
+                  placeholder="${signup ? `At least ${AuthKit.MIN} characters` : '••••••••'}" required></label>
               <p class="form-error" id="auth-error" role="alert" hidden></p>
-              <button class="btn btn-gold btn-block" type="submit">${mode === 'signin' ? 'Sign in' : 'Create account'}</button>
+              <div class="ak-err-actions" id="auth-error-actions" hidden></div>
+              <button class="btn btn-gold btn-block" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
+              ${signup ? '<p class="tiny muted">We\'ll email you a link to confirm your address.</p>' : ''}
             </form>
-            <p class="auth-swap">${mode === 'signin'
-              ? `New here? <a href="#" id="auth-toggle">Create an account</a> · <a href="#" id="auth-forgot">Forgot password?</a>`
-              : `Already registered? <a href="#" id="auth-toggle">Sign in</a>`}</p>
-          </div>
-        </section>`;
-      document.getElementById('auth-toggle').addEventListener('click', e => { e.preventDefault(); mode = mode === 'signin' ? 'signup' : 'signin'; paint(); FX.viewIn(view); });
+            <p class="auth-swap">${signup
+              ? `Already registered? <a href="#" id="auth-toggle">Sign in</a>`
+              : `New here? <a href="#" id="auth-toggle">Create an account</a>`}</p>`);
+      const form = document.getElementById('auth-form');
+      document.getElementById('auth-toggle').addEventListener('click', e => { e.preventDefault(); go(signup ? 'signin' : 'signup'); });
+      document.getElementById('auth-forgot')?.addEventListener('click', e => { e.preventDefault(); go('forgot'); });
+      wireEmailHint(form);
+      /* Not form.name: on a form that has no input called "name", that is
+         the form's own name attribute, a string. */
+      const nameInput = form.querySelector('input[name=name]');
+      nameInput?.addEventListener('input', () => { typed.name = nameInput.value; });
+      AuthKit.wirePassword(form.password, { meter: signup,
+        hints: () => ({ email: form.email.value, name: nameInput ? nameInput.value : '' }) });
       const courseHost = document.getElementById('auth-course');
       Course.wirePicker(courseHost);
       /* The grade list belongs to the course, so it follows the radio. */
@@ -654,51 +805,157 @@
         const sel = document.getElementById('auth-position');
         if (sel) { sel.innerHTML = posOptions(Course.positionsFor(r.value)); sel.disabled = false; }
       });
-      document.getElementById('auth-forgot')?.addEventListener('click', e => { e.preventDefault(); mode = 'forgot'; paint(); FX.viewIn(view); });
-      document.getElementById('auth-form').addEventListener('submit', async e => {
+      form.addEventListener('submit', async e => {
         e.preventDefault();
-        const f = new FormData(e.target), errBox = document.getElementById('auth-error');
-        errBox.hidden = true;
-        const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+        const f = new FormData(form), errBox = document.getElementById('auth-error');
+        const actions = document.getElementById('auth-error-actions');
+        errBox.hidden = true; actions.hidden = true; actions.innerHTML = '';
+        const email = String(f.get('email') || '').trim(); typed.email = email;
+        const fail = (msg, field) => { errBox.textContent = msg; errBox.hidden = false; field?.focus(); FX.shake(errBox.closest('.auth-card')); };
+        if (signup && String(f.get('name') || '').trim().length < 2) return fail('Please enter your full name.', nameInput);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('That doesn\'t look like a valid email address.', form.email);
+        if (signup) {
+          const r = AuthKit.strength(f.get('password'), { email, name: f.get('name') });
+          if (!r.ok) return fail(r.problems[0], form.password);
+        } else if (!f.get('password')) return fail('Please enter your password.', form.password);
+        const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+        const label = btn.textContent; btn.textContent = signup ? 'Creating your account…' : 'Signing in…';
         try {
-          if (mode === 'signup') {
-            const { needsConfirmation } = await Backend.signUp({ name: f.get('name'), email: f.get('email'), password: f.get('password'), position: f.get('position') });
+          if (signup) {
+            const { needsConfirmation } = await Backend.signUp({ name: f.get('name'), email, password: f.get('password'), position: f.get('position') });
             /* REMEMBERED, NOT WRITTEN YET. On a cloud deployment sign-up
                ends with a verification email and no session, so there is
                nobody to enrol — the enrolment is a row owned by a user
                that does not exist to the database yet. The choice is kept
-               and claimed on the first real sign-in. */
+               and claimed on the first real sign-in, or when the
+               confirmation link signs them in (renderEmailConfirmed). */
             Course.remember(f.get('course'));
-            if (needsConfirmation) { showVerifyNotice(f.get('email')); return; }
+            if (needsConfirmation) { showVerifyNotice(email); return; }
             await Course.claimPending();
             location.hash = '#/dashboard';
           } else {
-            await Backend.signIn(f.get('email'), f.get('password'));
+            await Backend.signIn(email, f.get('password'));
             Course.bust();
             await Course.load();
             await Course.claimPending();
             location.hash = '#/dashboard';
           }
         } catch (err) {
-          errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false;
+          const kind = showAuthError(errBox, err);
+          btn.disabled = false; btn.textContent = label;
           FX.shake(errBox.closest('.auth-card'));
+          /* A failure that has a next step offers it, right there. */
+          if (kind === 'unconfirmed') {
+            actions.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" id="auth-resend">Resend verification email</button>';
+          } else if (kind === 'credentials' || kind === 'exists') {
+            actions.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" id="auth-reset">Reset my password</button>${kind === 'exists'
+              ? '<button type="button" class="btn btn-ghost btn-sm" id="auth-to-signin">Sign in instead</button>' : ''}`;
+          }
+          actions.hidden = !actions.innerHTML;
         }
       });
-      function showVerifyNotice(email) {
-        view.innerHTML = `
-          <section class="page narrow auth-page" data-animate>
-            <div class="auth-card verify-card">
-              <div class="verify-icon">✉️</div>
-              <h1 class="page-title">Email has been sent — please verify</h1>
-              <p class="muted">We've sent a verification link to <strong>${esc(email)}</strong>.
-                 Open it to activate your account, then come back and sign in.</p>
-              <p class="tiny muted">Can't find it? Check your spam folder. The link can take a minute to arrive.</p>
-              <button class="btn btn-gold btn-block" id="verify-back">Back to sign in</button>
+      document.getElementById('auth-error-actions').addEventListener('click', async e => {
+        if (e.target.closest('#auth-reset')) { go('forgot'); return; }
+        if (e.target.closest('#auth-to-signin')) { go('signin'); return; }
+        const b = e.target.closest('#auth-resend'); if (!b) return;
+        const errBox = document.getElementById('auth-error');
+        b.disabled = true;
+        try {
+          await Backend.resendVerification(typed.email);
+          errBox.textContent = `We've sent a new confirmation link to ${typed.email}. Open it, then sign in.`;
+          AuthKit.cooldown(b, 60);
+        } catch (err) { showAuthError(errBox, err); b.disabled = false; }
+      });
+    }
+
+    function paintForgot() {
+      view.innerHTML = authCard(`
+              <h1 class="page-title">Reset your password</h1>
+              <p class="muted">Enter your account email — we'll send you a secure link to set a new password.</p>
+              <form id="forgot-form" novalidate>
+                ${emailField()}
+                <p class="form-error" id="forgot-error" role="alert" hidden></p>
+                <button class="btn btn-gold btn-block" type="submit">Send reset link</button>
+              </form>
+              <p class="auth-swap"><a href="#" id="forgot-back">← Back to sign in</a></p>`);
+      const form = view.querySelector('#forgot-form');
+      wireEmailHint(form);
+      view.querySelector('#forgot-back').addEventListener('click', e => { e.preventDefault(); go('signin'); });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const errBox = view.querySelector('#forgot-error');
+        const email = String(new FormData(form).get('email') || '').trim(); typed.email = email;
+        errBox.hidden = true;
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { showAuthError(errBox, 'invalid email'); form.email.focus(); return; }
+        const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+          await Backend.requestPasswordReset(email);
+          showSent(email);
+        } catch (err) { showAuthError(errBox, err); btn.disabled = false; btn.textContent = 'Send reset link'; }
+      });
+    }
+
+    /* "Check your inbox" — said the same whether or not the address has an
+       account. Saying "no account found" here would tell anybody who types
+       an address whether that doctor is a member. */
+    function showSent(email) {
+      view.querySelector('.auth-card').innerHTML = `
+        <div class="verify-card" id="forgot-sent">
+          <div class="verify-icon">📮</div>
+          <h1 class="page-title">Check your inbox</h1>
+          <p class="muted">If an account exists for <strong>${esc(email)}</strong>, a password-reset link is on its way.
+            It works once and expires after an hour.</p>
+          <p class="tiny muted">The link can take a minute — check spam and promotions too.</p>
+          <div class="ak-actions">
+            ${inboxButton(email)}
+            <button class="btn btn-ghost btn-block" id="forgot-resend">Send it again</button>
+            <p class="form-error" id="forgot-resend-error" role="alert" hidden></p>
+            <button class="btn btn-ghost btn-block" id="forgot-other">Use a different email</button>
+          </div>
+          <p class="auth-swap"><a href="#" id="forgot-back">← Back to sign in</a></p>
+        </div>`;
+      const again = view.querySelector('#forgot-resend');
+      AuthKit.cooldown(again, 60);
+      again.addEventListener('click', async () => {
+        const errBox = view.querySelector('#forgot-resend-error'); errBox.hidden = true;
+        again.disabled = true;
+        try { await Backend.requestPasswordReset(email); AuthKit.cooldown(again, 60); }
+        catch (err) { showAuthError(errBox, err); again.disabled = false; }
+      });
+      view.querySelector('#forgot-other').addEventListener('click', () => { typed.email = ''; go('forgot'); });
+      view.querySelector('#forgot-back').addEventListener('click', e => { e.preventDefault(); go('signin'); });
+    }
+
+    function showVerifyNotice(email) {
+      view.innerHTML = `
+        <section class="page narrow auth-page" data-animate>
+          <div class="auth-card verify-card" id="verify-notice">
+            <div class="verify-icon">✉️</div>
+            <h1 class="page-title">Confirm your email</h1>
+            <p class="muted">We've sent a confirmation link to <strong>${esc(email)}</strong>.
+               Open it on any device to activate your account.</p>
+            <p class="tiny muted">Can't find it? Check spam and promotions. It can take a minute to arrive.
+               If you already have an account with this address, no new email will come — sign in or reset your password instead.</p>
+            <div class="ak-actions">
+              ${inboxButton(email)}
+              <button class="btn btn-ghost btn-block" id="verify-resend">Resend email</button>
+              <p class="form-error" id="verify-error" role="alert" hidden></p>
+              <button class="btn btn-ghost btn-block" id="verify-change">Wrong address? Change it</button>
             </div>
-          </section>`;
-        view.querySelector('#verify-back').addEventListener('click', () => { mode = 'signin'; paint(); FX.viewIn(view); });
-        FX.viewIn(view);
-      }
+            <p class="auth-swap"><a href="#" id="verify-back">Back to sign in</a></p>
+          </div>
+        </section>`;
+      const again = view.querySelector('#verify-resend');
+      AuthKit.cooldown(again, 60);        // one has just been sent
+      again.addEventListener('click', async () => {
+        const errBox = view.querySelector('#verify-error'); errBox.hidden = true;
+        again.disabled = true;
+        try { await Backend.resendVerification(email); AuthKit.cooldown(again, 60); }
+        catch (err) { showAuthError(errBox, err); again.disabled = false; }
+      });
+      view.querySelector('#verify-change').addEventListener('click', () => go('signup'));
+      view.querySelector('#verify-back').addEventListener('click', e => { e.preventDefault(); go('signin'); });
+      FX.viewIn(view);
     }
     paint();
   }
@@ -1813,6 +2070,8 @@
               <input type="password" name="p1" autocomplete="new-password" placeholder="At least 8 characters" required></label>
             <label class="field"><span>Confirm new password</span>
               <input type="password" name="p2" autocomplete="new-password" placeholder="Repeat it" required></label>
+            <label class="ak-check"><input type="checkbox" name="others" checked>
+              <span>Also sign me out on my other devices</span></label>
             <p class="form-error" id="pw-error" role="alert" hidden></p>
             <button class="btn btn-primary" type="submit">Update password</button>
             <p class="save-note" id="pw-note" hidden>Password updated ✓</p>
@@ -1899,15 +2158,26 @@
 
     renderAiUsage(view.querySelector('#ai-usage-body'), user);
 
+    { const pf = view.querySelector('#pw-form');
+      if (pf) { AuthKit.wirePassword(pf.p1, { meter: true, hints: () => ({ email: user.email, name: user.name }) }); AuthKit.wirePassword(pf.p2); } }
     view.querySelector('#pw-form')?.addEventListener('submit', async e => {
       e.preventDefault();
       const f = new FormData(e.target), errBox = view.querySelector('#pw-error'), note = view.querySelector('#pw-note');
       errBox.hidden = true; note.hidden = true;
-      if (String(f.get('p1')).length < 8) { errBox.textContent = 'Password must be at least 8 characters.'; errBox.hidden = false; return; }
+      /* The same rule as sign-up and reset — AuthKit.strength, decided once. */
+      const r = AuthKit.strength(f.get('p1'), { email: user.email, name: user.name });
+      if (!r.ok) { errBox.textContent = r.problems[0]; errBox.hidden = false; return; }
       if (f.get('p1') !== f.get('p2')) { errBox.textContent = 'The two passwords do not match.'; errBox.hidden = false; return; }
       const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
-      try { await Backend.updatePassword(f.get('p1')); e.target.reset(); note.hidden = false; setTimeout(() => note.hidden = true, 2500); }
-      catch (err) { errBox.textContent = err.message; errBox.hidden = false; }
+      try {
+        await Backend.updatePassword(f.get('p1'));
+        let others = false;
+        if (f.get('others')) { try { await Backend.signOutOthers(); others = true; } catch { /* changed either way */ } }
+        e.target.reset(); e.target.p1.dispatchEvent(new Event('input'));
+        note.textContent = others ? 'Password updated ✓ — your other devices are signed out' : 'Password updated ✓';
+        note.hidden = false; setTimeout(() => note.hidden = true, 3500);
+      }
+      catch (err) { showAuthError(errBox, err); }
       btn.disabled = false;
     });
 
@@ -3318,7 +3588,6 @@
 
   /* ================= boot ================= */
 
-  try { Backend.onPasswordRecovery?.(() => renderResetPassword()); } catch { /* optional */ }
   window.addEventListener('hashchange', route);
   // Apply the last-used appearance from localStorage BEFORE first paint so
   // there's no flash of the wrong theme (prefs sync refines it after auth).

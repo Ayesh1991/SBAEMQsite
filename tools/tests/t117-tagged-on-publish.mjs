@@ -112,7 +112,7 @@ const fresh = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 };
 
@@ -231,7 +231,7 @@ say('  while filing under no course at all is refused',
 /* A student must not be able to move content between courses. */
 const studentTry = await page.evaluate(async () => {
   await Backend.signOut();
-  await Backend.signUp({ name: 'Kavindu Silva', email: 'kavindu@example.com', password: 'password123' });
+  await Backend.signUp({ name: 'Kavindu Silva', email: 'kavindu@example.com', password: 'Lotus-pond-41' });
   let list = null, file = null;
   try { await Backend.listUntagged(); } catch (e) { list = e.message; }
   try { await Backend.fileUnder('papers', ['t117-strayp'], ['mbbs-final'], null); } catch (e) { file = e.message; }
@@ -249,7 +249,7 @@ sec('5. AND THE CONSOLE SAYS SO');
    there is something in it — a permanent "0 items" panel is furniture,
    and furniture stops being read. */
 await page.evaluate(async () => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   /* The console sits behind a passkey asked once per session
      (ensureDevKey in app.js), which a test cannot type — it is verified
      against a Cloudflare secret. Satisfying the gate is not what this

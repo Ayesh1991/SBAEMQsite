@@ -60,7 +60,7 @@ await page.waitForTimeout(1000);
 await page.click('#auth-toggle'); await page.waitForTimeout(250);
 await page.fill('input[name=name]', 'Dr Didula Ayeshmantha');
 await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 
 /* A bank shaped like the real one: long teaching titles that share

@@ -109,7 +109,7 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(250);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1500);
 };
 
@@ -155,7 +155,7 @@ say('  and a role that does not exist is refused', /Unknown role/.test(granted.r
 /* Now sign in as the colleague and check what the role actually buys. */
 await page.goto(B + '/index.html?r=' + Math.random() + '#/auth', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(900);
-await page.evaluate(async () => { await Backend.signIn('nimal@example.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signIn('nimal@example.com', 'Lotus-pond-41'); });
 /* Reloaded, not just re-routed: the navigation is painted once for
    whoever was signed in when the page loaded, and signing in underneath
    it leaves the previous person's menu on the screen. Measuring that

@@ -86,11 +86,11 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1500);
 };
 const signIn = email => page.evaluate(async e => {
-  await Backend.signOut(); await Backend.signIn(e, 'password123');
+  await Backend.signOut(); await Backend.signIn(e, 'Lotus-pond-41');
 }, email);
 
 /* TWO PEOPLE WITH THE SAME SURNAME, which is the case the number exists
@@ -138,7 +138,7 @@ say('  and the group wall only what was said to the group',
   owner.group.join() === 'Said only to the crew', owner.group.join(', '));
 
 const member = await page.evaluate(async r => {
-  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'Lotus-pond-41');
   return {
     rooms: (await Backend.listChatRooms()).map(x => x.title),
     group: (await Backend.listDiscussions({ roomId: r })).map(d => d.topic)
@@ -150,7 +150,7 @@ say('  and reads its wall', member.group.join() === 'Said only to the crew', mem
 /* THE TEST THAT MATTERS. A non-member asking directly, by id, for the
    group's wall. This is where a filter and a lock differ. */
 const outsider = await page.evaluate(async r => {
-  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41');
   const out = { shared: (await Backend.listDiscussions({})).map(d => d.topic),
     group: (await Backend.listDiscussions({ roomId: r })).map(d => d.topic),
     rooms: (await Backend.listChatRooms()).map(x => x.title) };

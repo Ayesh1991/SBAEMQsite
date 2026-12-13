@@ -48,7 +48,7 @@ await page.waitForTimeout(900);
 await page.click('#auth-toggle'); await page.waitForTimeout(300);
 await page.fill('input[name=name]', 'Dr Didula Ayeshmantha');
 await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1700);
 
 /* The question the screenshot was of, word for word, with an EMQ theme
@@ -255,9 +255,9 @@ const stamp = await page.evaluate(async () => {
   const h = await (await fetch('/index.html')).text();
   const sw = await (await fetch('/sw.js')).text();
   const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-  return { vs, sw: /aureum-v145/.test(sw) };
+  return { vs, sw: vs.length === 1 && sw.includes("'aureum-v" + vs[0] + "'") };
 });
-say('one version across every asset', stamp.vs.join() === '145', stamp.vs.join(', '));
+say('one version across every asset', stamp.vs.length === 1, stamp.vs.join(', '));
 say('  the service worker agrees', stamp.sw);
 
 console.log('\nerrors on the page: ' + (bad.length ? '\n  ' + bad.join('\n  ') : 'none'));

@@ -113,10 +113,10 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1500);
 };
-const signIn = email => page.evaluate(async e => { await Backend.signOut(); await Backend.signIn(e, 'password123'); }, email);
+const signIn = email => page.evaluate(async e => { await Backend.signOut(); await Backend.signIn(e, 'Lotus-pond-41'); }, email);
 
 await signUp('Dr Nimal Perera', 'nimal@example.com');
 await signUp('Dr Sunil Perera', 'sunil@example.com');
@@ -154,7 +154,7 @@ sec('3. AND AN ORDINARY MEMBER DOES NOT');
    hides these controls from a member; hiding is the courtesy and this is
    the lock. */
 const member = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'Lotus-pond-41');
   const out = {};
   const s = (await Backend.searchPeople('Sunil'))[0];
   try { await Backend.addRoomMembers(o.room, [s.id]); out.add = 'let in'; }
@@ -196,7 +196,7 @@ say('  and the group’s wall closes behind them', left.wall === 0, left.wall + 
 sec('4. AN ADMIN CAN HAND IT OVER, AND CLEAR UP');
 
 const handover = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   const k = (await Backend.listRoomMembers(o.room)).find(m => /Kamala/.test(m.name));
   await Backend.setRoomMemberRole(o.room, k.id, 'admin');
   await Backend.renameRoom(o.room, 'Part 2 crew');
@@ -209,7 +209,7 @@ say('  and rename the group', handover.title === 'Part 2 crew', handover.title);
 
 /* The new admin's powers are real, not cosmetic. */
 const newAdmin = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('kamala@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('kamala@example.com', 'Lotus-pond-41');
   const s = (await Backend.searchPeople('Sunil'))[0];
   await Backend.addRoomMembers(o.room, [s.id]);
   return (await Backend.listRoomMembers(o.room)).length;
@@ -220,11 +220,11 @@ say('  and the person promoted can actually use them', newAdmin === 3, newAdmin 
 sec('5. AND A GROUP IS NEVER LEFT WITHOUT ONE');
 
 const lastOne = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   const out = {};
   /* Two admins: leaving is fine, somebody is still in charge. */
   try { await Backend.leaveRoom(o.room); out.first = 'left'; } catch (e) { out.first = e.message; }
-  await Backend.signOut(); await Backend.signIn('kamala@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('kamala@example.com', 'Lotus-pond-41');
   /* Now the only admin, with people still in the group. */
   try { await Backend.leaveRoom(o.room); out.only = 'left'; } catch (e) { out.only = e.message; }
   out.roles = (await Backend.listRoomMembers(o.room)).map(m => m.role).sort().join(',');
@@ -243,7 +243,7 @@ say('  so the group still has one', /admin/.test(lastOne.roles), lastOne.roles);
 const repaired = await page.evaluate(async o => {
   const me = (await Backend.listRoomMembers(o.room)).find(m => m.me);
   await Backend.removeRoomMember(o.room, me.id);          // no leaveRoom guard
-  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41');
   return (await Backend.listRoomMembers(o.room)).map(m => m.role).join(',');
 }, made);
 say('and if the last admin goes anyway, the group is handed on, not broken',
@@ -262,7 +262,7 @@ say('  and the strip draws even for somebody with no groups at all',
   /ONE WAY IN, WHERE GROUPS ARE ACTUALLY USED/.test(tr));
 say('  with a members panel on the group you are reading', /data-act="members"/.test(tr));
 
-await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41'); });
 await page.goto(B + '/index.html?r=' + Math.random() + '#/studio', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2400);
 await page.evaluate(() => TeaRoom.openWall?.());

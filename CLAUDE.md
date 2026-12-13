@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 55 `<script>` tags in a
+exactly as they are committed; `index.html` loads 57 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -287,6 +287,44 @@ strings everywhere and rejects objects by design. `withPointStrings` in
 `js/backend.js` converts on read and on write, in both backends. Never
 write `{ text, marks }`.
 
+## Who may read what (v146)
+
+- **Approval is the database's decision.** `can_read_tracks()` asks
+  `is_approved()`; `renderApprovalGate()` is only the screen that says so.
+  A pending sign-up and an anonymous visitor read the preview paper and
+  nothing else. Never let a content read policy skip `can_read_tracks()`.
+- **Another member is a card, never a row.** `user_directory` (id,
+  `user_no`, name, avatar) is the only cross-member read; it is closed to
+  `anon`. Never re-add a policy that lets members read each other's
+  `profiles` — that is every email to everybody. An admin reads emails
+  through "profiles dev read", and that is the only path.
+- **Anything about a person that money or rank hangs on is guarded** by
+  `protect_feature_flags()` — `feature_flags`, `status`, `role`, `plan`,
+  `user_no`. A new column like that goes in the same trigger, in section
+  41, the same release. `plan` was added in v139 without it.
+- **A signed-out page counts with `public_counts()`**, never by reading
+  the bank.
+- **`supabase-js` is vendored** at one exact version (`vendor/`). Never
+  load it from a CDN again; upgrade by the steps in `vendor/README.md`.
+- **Check access against a real Postgres** with `tools/db/` — the browser
+  suite runs the local backend, which has no RLS at all.
+
+## Signing up and resetting (v147)
+
+- **An email link is read once, by `AuthKit.readLink()` in `route()`**,
+  and becomes `#/auth/link`. Its `type` picks the screen. Never match
+  links with a regex again — `type=signup` is not `type=recovery`. The
+  Supabase client is created with `detectSessionInUrl: false`. If it
+  reads the hash itself, it clears it, and the hashchange repaints over
+  the screen.
+- **One password rule: `AuthKit.strength`**, used by sign-up, reset and
+  profile. The backends hold the 8–72 floor. Tests sign up with a password
+  that passes the rule. `password123` is refused.
+- **Errors go through `AuthKit.friendly`**, and its `kind` decides the
+  next step offered (`unconfirmed` → resend, `credentials` → reset).
+- **"Check your inbox" never says whether an account exists.**
+- The dashboard half (SMTP, redirect URLs, templates): `docs/AUTH-SETUP.md`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -352,6 +390,7 @@ and must never appear in the repo.
 | Adaptive mocks | `js/simulator.js`, `js/blueprint.js` |
 | OSCE bank and stations | `js/osce.js` |
 | Course scoping | `js/course.js` |
+| Sign-in helpers (password rule, errors, links) | `js/auth-kit.js` |
 | Sponsored pre-roll | `js/ads.js` |
 | A group's page (wall/chat/files/papers) | `js/group.js` |
 | Schema, RLS, migrations | `supabase/schema.sql` |

@@ -97,7 +97,7 @@ say('  and no course question is asked',
 
 await page.fill('input[name=name]', 'Dr Didula Ayeshmantha');
 await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 
 /* ---------------------------------------------------------------- */
@@ -199,7 +199,7 @@ await page.click('#auth-course input[value="mbbs-final"]'); await page.waitForTi
 await page.selectOption('#auth-position', 'Final year student');
 await page.fill('input[name=name]', 'Kavindu Silva');
 await page.fill('input[name=email]', 'kavindu@example.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1800);
 const landed = await page.evaluate(async () => {
   await Course.load(true);
@@ -228,7 +228,7 @@ sec('5. ENROLMENT IS STILL NOT ENTITLEMENT');
 /* The candidate enrolled themselves by choosing on the form — which is
    their own business — and that must not have opened anything paid. */
 await page.evaluate(async () => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   await Backend.saveTrack({ id: 'mbbs-final', name: 'Final MBBS — Sri Lanka', short: 'Final MBBS',
     stage: 'mbbs-final', speciality: null,
     subjects: ['medicine', 'surgery', 'paediatrics', 'obgyn', 'psychiatry'],
@@ -250,7 +250,7 @@ say('  and an admin can open it from the console', gate.now === 'active',
 say('  the console reads the real state, not a blank', gate.was !== undefined);
 
 const notAdmin = await page.evaluate(async () => {
-  await Backend.signOut(); await Backend.signIn('kavindu@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('kavindu@example.com', 'Lotus-pond-41');
   let err = null;
   try { await Backend.grantEnrolment('kavindu@example.com', 'mbbs-final', 'active', null); }
   catch (e) { err = e.message; }

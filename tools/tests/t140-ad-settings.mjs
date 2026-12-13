@@ -46,7 +46,7 @@ const signIn = async (email, name) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1700);
 };
 await signIn('ayeshmantha@gmail.com', 'Dr Didula Ayeshmantha');
@@ -210,8 +210,8 @@ say('  and the count can be tried again at once', clearing.again === true && cle
    redirects, so there is no form to fill. */
 await page.evaluate(async () => {
   await Backend.signOut();
-  await Backend.signUp({ name: 'Dr Nimal Perera', email: 'nimal@example.com', password: 'password123' });
-  await Backend.signIn('nimal@example.com', 'password123');
+  await Backend.signUp({ name: 'Dr Nimal Perera', email: 'nimal@example.com', password: 'Lotus-pond-41' });
+  await Backend.signIn('nimal@example.com', 'Lotus-pond-41');
 });
 await page.waitForTimeout(600);
 const asCandidate = await page.evaluate(async () => {

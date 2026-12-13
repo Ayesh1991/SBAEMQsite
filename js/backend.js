@@ -283,11 +283,21 @@ const Backend = (() => {
 
     async function init() {}
 
+    /* The same answer the cloud's public_counts() gives: published, not
+       archived, nothing more than the numbers. */
+    async function publicCounts() {
+      const live = read('published', []).filter(p => (!p.review_status || p.review_status === 'published') && !p.archivedAt);
+      return { papers: live.length,
+        sba: live.reduce((n, p) => n + (Number(p.sba) || 0), 0),
+        emq: live.reduce((n, p) => n + (Number(p.emq) || 0), 0) };
+    }
+
     async function signUp({ name, email, password, position }) {
       name = String(name || '').trim(); email = norm(email);
       if (name.length < 2) throw new Error('Please enter your full name.');
       if (!emailOK(email)) throw new Error('Please enter a valid email address.');
       if (String(password).length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(password).length > 72) throw new Error('Password must be 72 characters or fewer.');
       const all = users();
       if (all[email]) throw new Error('An account with this email already exists. Try signing in.');
       const salt = randomSalt();
@@ -323,15 +333,21 @@ const Backend = (() => {
     }
     async function signOut() { del('session'); }
     async function requestPasswordReset() { throw new Error('Password recovery by email works on the deployed (cloud) site.'); }
+    /* Email links do not exist locally — an account is live the moment it
+       is made — so there is nothing to accept, nothing to resend and no
+       other device to sign out. They exist so the two lists match. */
+    async function acceptAuthLink() { throw new Error('Email links work on the deployed (cloud) site.'); }
+    async function resendVerification() {}
+    async function signOutOthers() {}
     async function updatePassword(newPassword) {
       const e = sessionEmail(); const all = users();
       if (!e || !all[e]) throw new Error('Not signed in.');
       if (String(newPassword).length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(newPassword).length > 72) throw new Error('Password must be 72 characters or fewer.');
       const salt = randomSalt();
       all[e].salt = salt; all[e].passHash = await sha256(salt + newPassword);
       write('users', all);
     }
-    function onPasswordRecovery() {}
     async function currentUser() {
       const email = sessionEmail(); const u = email ? users()[email] : null;
       return u ? publicUser(u) : null;
@@ -1703,7 +1719,7 @@ const Backend = (() => {
         status: u.status || 'approved' };
     }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
@@ -1754,10 +1770,23 @@ const Backend = (() => {
     let sb = null;
     async function ensureClient() {
       if (sb) return sb;
-      if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');
-      sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey);
+      /* OUR OWN COPY, ONE EXACT VERSION (v146). This was
+         cdn.jsdelivr.net/…/supabase-js@2 — no exact version and no
+         integrity check, so every new release went straight into the
+         login the moment it was published, reviewed by nobody. See
+         vendor/README.md for the hash and how to upgrade. */
+      if (!window.supabase) await loadScript(SUPABASE_JS);
+      /* detectSessionInUrl: false (v147). The client used to read an email
+         link's tokens out of the hash itself and then clear the hash —
+         which fired a hashchange that repainted whatever the router had
+         just drawn. The app now reads the link once (AuthKit.readLink)
+         and hands it to acceptAuthLink(), so the link's type decides the
+         screen and nothing races it. */
+      sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey,
+        { auth: { detectSessionInUrl: false, flowType: 'implicit', persistSession: true, autoRefreshToken: true } });
       return sb;
     }
+    const SUPABASE_JS = 'vendor/supabase-js-2.120.0.js';
     function loadScript(src) {
       return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load Supabase library.')); document.head.appendChild(s); });
     }
@@ -1780,9 +1809,37 @@ const Backend = (() => {
       return out;
     }
 
+    /* How big the bank is, for somebody who has not signed up yet (v146).
+       A count, served as a count: since section 41 an anonymous visitor
+       cannot read the rows, and should not have been able to. */
+    async function publicCounts() {
+      await ensureClient();
+      const { data, error } = await sb.rpc('public_counts');
+      if (error) throw new Error(error.message);
+      return { papers: Number(data?.papers) || 0, sba: Number(data?.sba) || 0, emq: Number(data?.emq) || 0 };
+    }
+
+    /* Where an email link comes back to: this page, with no route, so the
+       link's own #access_token=…&type=… is the whole hash. Must be on the
+       project's Redirect URLs list in the Supabase dashboard. */
+    const linkBack = () => location.origin + location.pathname;
+    /* The same floor the local backend and every form apply. Supabase's own
+       default is six; set it to 8 in the dashboard too — this is the
+       browser's copy, not the security. */
+    function passwordFloor(p) {
+      if (String(p || '').length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(p).length > 72) throw new Error('Password must be 72 characters or fewer.');
+    }
     async function signUp({ name, email, password, position }) {
       await ensureClient();
-      const { data, error } = await sb.auth.signUp({ email: norm(email), password, options: { data: { name, position: position || 'Registrar' } } });
+      passwordFloor(password);
+      /* A second sign-up for an address that already has an account comes
+         back looking like a first one (no session, identities: []) and no
+         email is sent. The app says the same thing either way — "if you
+         already have an account, sign in" — rather than telling anybody
+         who types an address whether that doctor is a member. */
+      const { data, error } = await sb.auth.signUp({ email: norm(email), password,
+        options: { data: { name, position: position || 'Registrar' }, emailRedirectTo: linkBack() } });
       if (error) throw new Error(error.message);
       const needsConfirmation = !data.session;      // Supabase returns no session when email confirmation is required
       if (data.session && data.user) {              // signed in immediately (confirmation off)
@@ -1800,18 +1857,34 @@ const Backend = (() => {
     async function signOut() { await ensureClient(); await sb.auth.signOut(); }
     async function requestPasswordReset(email) {
       await ensureClient();
-      const redirectTo = location.origin + location.pathname;
-      const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo });
+      const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo: linkBack() });
+      if (error) throw new Error(error.message);
+    }
+    /** The tokens an email link brought (AuthKit.readLink) become a session. */
+    async function acceptAuthLink(link) {
+      await ensureClient();
+      const { error } = link?.code
+        ? await sb.auth.exchangeCodeForSession(link.code)
+        : await sb.auth.setSession({ access_token: link?.access_token || '', refresh_token: link?.refresh_token || '' });
+      if (error) throw new Error(error.message);
+    }
+    async function resendVerification(email) {
+      await ensureClient();
+      const { error } = await sb.auth.resend({ type: 'signup', email: norm(email), options: { emailRedirectTo: linkBack() } });
+      if (error) throw new Error(error.message);
+    }
+    /* After a password change: every session but this one ends. Their
+       access tokens live out their hour; their refresh tokens are dead. */
+    async function signOutOthers() {
+      await ensureClient();
+      const { error } = await sb.auth.signOut({ scope: 'others' });
       if (error) throw new Error(error.message);
     }
     async function updatePassword(newPassword) {
       await ensureClient();
+      passwordFloor(newPassword);
       const { error } = await sb.auth.updateUser({ password: newPassword });
       if (error) throw new Error(error.message);
-    }
-    /* fires when the user lands here from a recovery email link */
-    function onPasswordRecovery(cb) {
-      ensureClient().then(() => sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') cb(); })).catch(() => {});
     }
 
     async function currentUser() {
@@ -2827,8 +2900,7 @@ const Backend = (() => {
         .select('user_id, question_key, flag_note, resolved, updated_at')
         .eq('flagged', true).order('updated_at', { ascending: false });
       if (error) throw new Error(error.message);
-      const { data: profs } = await sb.from('profiles').select('id, name, email');
-      const who = {}; (profs || []).forEach(p => who[p.id] = p);
+      const who = await whoIs();
       const out = (data || []).map(r => ({ questionKey: r.question_key, flagNote: r.flag_note || '',
         userName: who[r.user_id]?.name || '', userEmail: who[r.user_id]?.email || r.user_id,
         updated: r.updated_at, resolved: !!r.resolved }));
@@ -3226,10 +3298,29 @@ const Backend = (() => {
         .sort((x, y) => y.percent - x.percent);
     }
 
+    /* ANOTHER MEMBER IS A CARD, NOT A ROW (v146). These read `profiles`
+       directly, which "profiles card read" allowed for every column of
+       every member — email included — to anybody signed in; the email
+       was used here only as a fallback name. user_directory is the view
+       that exposes id, number, name and avatar and nothing else, and it
+       is all a chat list or a face on the wall needs. */
+    const cardName = p => p.name || (p.user_no ? 'Member ' + p.user_no : 'A member');
+    /* Who wrote a flag or a proposal: the name from the directory for any
+       editor; the email only where the database already shows it to the
+       reader — an admin, through "profiles dev read". An editor sees a
+       name and a number, which is all a correction needs. */
+    async function whoIs() {
+      const who = {};
+      const { data: cards } = await sb.from('user_directory').select('id,name,user_no');
+      (cards || []).forEach(p => who[p.id] = { name: cardName(p) });
+      const { data: rows } = await sb.from('profiles').select('id,email');
+      (rows || []).forEach(p => { if (who[p.id]) who[p.id].email = p.email; else who[p.id] = { name: '', email: p.email }; });
+      return who;
+    }
     async function listChatPeople() {
       await ensureClient(); const id = await uid();
-      const { data } = await sb.from('profiles').select('id,name,email,avatar_url,user_no').neq('id', id).limit(200);
-      return (data || []).map(p => ({ id: p.id, name: p.name || (p.email || '').split('@')[0],
+      const { data } = await sb.from('user_directory').select('id,name,avatar_url,user_no').neq('id', id).limit(200);
+      return (data || []).map(p => ({ id: p.id, name: cardName(p),
         userNo: p.user_no || '', avatar: p.avatar_url || '' }));
     }
     /* Searched through user_directory, which is the view that exposes id,
@@ -3250,9 +3341,9 @@ const Backend = (() => {
     /** Name + avatar for everyone, so the wall and chat can show faces. */
     async function listMemberCards() {
       await ensureClient();
-      const { data } = await sb.from('profiles').select('id,name,email,avatar_url').limit(300);
+      const { data } = await sb.from('user_directory').select('id,name,avatar_url,user_no').limit(300);
       const m = {};
-      (data || []).forEach(p => m[p.id] = { name: p.name || (p.email || '').split('@')[0], avatar: p.avatar_url || '' });
+      (data || []).forEach(p => m[p.id] = { name: cardName(p), avatar: p.avatar_url || '' });
       return m;
     }
 
@@ -3717,8 +3808,7 @@ const Backend = (() => {
         .select('id, question_key, reviewer_id, proposed, note, status, created_at')
         .order('created_at', { ascending: false });
       if (error) throw new Error(error.message);
-      const { data: profs } = await sb.from('profiles').select('id, name, email');
-      const who = {}; (profs || []).forEach(x => who[x.id] = x);
+      const who = await whoIs();
       return (data || []).map(r => ({ id: r.id, questionKey: r.question_key, proposed: r.proposed, note: r.note || '',
         status: r.status, created: r.created_at,
         reviewerName: who[r.reviewer_id]?.name || '', reviewerEmail: who[r.reviewer_id]?.email || r.reviewer_id }));
@@ -3832,7 +3922,7 @@ const Backend = (() => {
     /* AI auth token for the Cloudflare function */
     async function getAccessToken() { await ensureClient(); const { data } = await sb.auth.getSession(); return data.session?.access_token || null; }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,

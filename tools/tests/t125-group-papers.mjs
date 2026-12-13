@@ -87,7 +87,7 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1500);
 };
 
@@ -123,7 +123,7 @@ say('  and handed over once it has started', opened.length === 1, opened.join(',
 sec('3. AND ONLY TO THE GROUP');
 
 const outsider = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41');
   const out = { papers: (await Backend.listGroupPapers(o.room)).length };
   try { await Backend.getGroupPaperPlan(o.now); out.plan = 'handed over'; }
   catch (e) { out.plan = 'refused'; }
@@ -146,12 +146,12 @@ say('  and the page says so plainly', /Not one of your groups/.test(
 sec('4. SAT ONCE, AND THE MARKS GO SIDE BY SIDE');
 
 const sat = await page.evaluate(async o => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   const a = await Backend.saveGroupAttempt(o.now, { score: 8, total: 10, percent: 80, detail: [] });
   let again = null;
   try { await Backend.saveGroupAttempt(o.now, { score: 10, total: 10, percent: 100 }); again = 'allowed'; }
   catch (e) { again = e.message; }
-  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'Lotus-pond-41');
   await Backend.saveGroupAttempt(o.now, { score: 9, total: 10, percent: 90, detail: [] });
   return { mine: a.percent, again, board: (await Backend.listGroupAttempts(o.now)).map(r => r.name + ' ' + r.percent) };
 }, ids);
@@ -167,7 +167,7 @@ say('the group sees everyone, best first',
 /* ---------------------------------------------------------------- */
 sec('5. AND THE PAGE SAYS WHICH STATE EACH PAPER IS IN');
 
-await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41'); });
 /* THE ADDRESS GREW A TAB IN v128. A group is a place now — wall, chat,
    files, papers, members — so #/group/<id> opens the wall and the papers
    are one of five tabs rather than the whole page. Same page, named

@@ -68,7 +68,10 @@ say('  and only an editor may set it',
 const prose = sql.replace(/^\s*--/gm, '').replace(/\s+/g, ' ');
 say('  while nothing narrows what may be READ',
   /archived row stays readable for exactly that reason/.test(prose)
-  && !/create policy[\s\S]*archived_at is null/.test(sql));
+  /* Within ONE policy statement. Spanning to the end of the file made
+     v146's public_counts() — a landing-page count, not a read policy —
+     look like a policy that hides archived rows. */
+  && !/create policy[^;]*archived_at is null/.test(sql));
 
 say('both backends can set an edition and archive',
   (be.match(/async function setEdition\(/g) || []).length === 2
@@ -105,7 +108,7 @@ await page.waitForTimeout(900);
 await page.click('#auth-toggle'); await page.waitForTimeout(300);
 await page.fill('input[name=name]', 'Dr Didula Ayeshmantha');
 await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1700);
 
 const bank = await page.evaluate(async () => {

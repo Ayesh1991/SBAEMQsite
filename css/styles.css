@@ -7455,3 +7455,40 @@ body.ad-open { overflow: hidden; }
 .er-pv-pts { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: .9rem; }
 .er-pv-pts li.is-head { list-style: none; margin: 8px 0 0 -18px; font-weight: 700;
   font-size: .74rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+
+/* ---------------- sign-in kit (v147) ---------------- */
+
+.ak-pw { position: relative; }
+.ak-pw input { padding-right: 70px; }
+.ak-eye {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  background: none; border: 0; color: var(--ink-2); font: inherit; font-size: 0.8rem;
+  letter-spacing: 0.04em; padding: 6px 8px; border-radius: 8px; cursor: pointer;
+}
+.ak-eye:hover, .ak-eye:focus-visible { color: var(--ink); background: var(--surface); outline: none; }
+.ak-caps { margin-top: 6px; font-size: 0.8rem; color: var(--gold); }
+.ak-meter { margin-top: 8px; }
+.ak-bar { height: 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--hairline); overflow: hidden; }
+.ak-bar span { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--bad); transition: width 0.25s, background 0.25s; }
+.ak-meter[data-score="2"] .ak-bar span { background: var(--gold); }
+.ak-meter[data-score="3"] .ak-bar span,
+.ak-meter[data-score="4"] .ak-bar span { background: var(--teal); }
+.ak-label { margin-top: 5px; font-size: 0.8rem; color: var(--ink-3); }
+.ak-problems { margin: 4px 0 0 18px; font-size: 0.8rem; color: var(--ink-2); }
+.ak-problems:empty { display: none; }
+.ak-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ak-row a { font-size: 0.82rem; }
+.ak-hint { margin-top: 6px; font-size: 0.84rem; color: var(--ink-2); }
+.ak-hint button { background: none; border: 0; padding: 0; color: var(--teal); font: inherit; text-decoration: underline; cursor: pointer; }
+.ak-check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.88rem; color: var(--ink-2); }
+.ak-check input { margin-top: 3px; }
+.ak-actions { display: grid; gap: 10px; margin-top: 18px; }
+.ak-err-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ak-sent { margin-top: 14px; font-size: 0.88rem; color: var(--teal); }
+.ak-spin { display: inline-block; width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid var(--hairline); border-top-color: var(--gold); animation: ak-spin 0.8s linear infinite; }
+@keyframes ak-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ak-spin { animation: none; } }
+.field .ak-row { display: flex; justify-content: space-between; align-items: baseline; }
+.field .ak-row a { text-transform: none; letter-spacing: 0; font-size: 0.82rem; }
+.ak-check span { text-transform: none; letter-spacing: 0; font-size: 0.88rem; color: var(--ink-2); margin: 0; }

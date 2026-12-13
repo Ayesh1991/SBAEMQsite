@@ -43,7 +43,7 @@ const signUp = async (p, name, email) => {
   await p.click('#auth-toggle'); await p.waitForTimeout(250);
   await p.fill('input[name=name]', name);
   await p.fill('input[name=email]', email);
-  await p.fill('input[name=password]', 'password123');
+  await p.fill('input[name=password]', 'Lotus-pond-41');
   await p.click('#auth-form button[type=submit]'); await p.waitForTimeout(1600);
 };
 await signUp(page, 'Dr Didula Ayeshmantha', 'ayeshmantha@gmail.com');
@@ -212,11 +212,11 @@ say('  which is stated where the next person will look',
    not the ones left behind — the other half of "not the device". */
 const swapped = await page.evaluate(async () => {
   await Backend.signOut();
-  await Backend.signUp({ name: 'Dr Other', email: 'other@example.com', password: 'password123' });
+  await Backend.signUp({ name: 'Dr Other', email: 'other@example.com', password: 'Lotus-pond-41' });
   Stars.bust(); await Stars.load();
   const theirs = Stars.of('S1');
   await Backend.signOut();
-  await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   Stars.bust(); await Stars.load();
   return { theirs, mineAgain: Stars.of('S1') };
 });
