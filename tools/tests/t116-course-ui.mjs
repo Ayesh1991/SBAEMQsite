@@ -84,12 +84,12 @@ const fresh = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 };
 const signInAs = async email => {
   await signedOutAuth();
-  await page.evaluate(async e => { await Backend.signIn(e, 'password123'); }, email);
+  await page.evaluate(async e => { await Backend.signIn(e, 'Lotus-pond-41'); }, email);
 };
 
 await signedOutAuth();
@@ -165,7 +165,7 @@ const lit = await page.evaluate(() =>
 say('  and the chosen one lights up', lit === 'mbbs-final', lit);
 await page.fill('input[name=name]', 'Kavindu Silva');
 await page.fill('input[name=email]', 'kavindu@example.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1800);
 
 const chose = await page.evaluate(async () => {
@@ -318,7 +318,7 @@ await page.click('#auth-toggle'); await page.waitForTimeout(400);
 await page.click('#auth-course input[value="mbbs-final"]');
 await page.fill('input[name=name]', 'Tharindu Bandara');
 await page.fill('input[name=email]', 'tharindu@example.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1800);
 await page.goto(B + '/index.html?r=' + Math.random() + '#/osce', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2200);

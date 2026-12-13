@@ -1269,6 +1269,59 @@ to the npm release, with its hash and upgrade steps in `vendor/README.md`.
 
 ---
 
+## v147 — Signing up and getting back in, the way a paid product does it
+
+Asked for: make sign-up and forgotten-password a commercial-grade flow.
+The audit found these, and `t147` holds the line on all of them:
+
+- **A confirmation link was shown "Choose a new password".** One regex,
+  `/access_token=|type=recovery/`, caught every Supabase link. Then the
+  client cleared the hash, and the hashchange repainted the landing page,
+  so the person never learned the confirmation had worked.
+- **An expired link said nothing.** `#error=…&error_code=otp_expired`
+  matched no route and fell through to the landing page.
+- **"Email not confirmed" was a dead end.** There was no way to ask for
+  the email again.
+- **Sign-up and reset disagreed about passwords.** Sign-up checked
+  nothing (Supabase's default floor is six) and reset demanded eight.
+- **A course chosen at sign-up was lost** by anybody who confirmed by
+  link, because only the sign-in form claimed it.
+
+### One reading of a link
+
+`AuthKit.readLink()` reads the URL once, in `route()`. The tokens leave
+the address bar and the history at once (`#/auth/link`), and the link's
+own `type` picks the screen: confirmed, reset, or expired-with-a-resend.
+The Supabase client no longer reads the URL itself
+(`detectSessionInUrl: false`), so nothing races the screen, and
+`onPasswordRecovery` is gone. `acceptAuthLink`, `resendVerification` and
+`signOutOthers` are new in both backends.
+
+### One rule for a password
+
+`AuthKit.strength` is used everywhere a password is chosen: sign-up,
+reset and profile. The rules: 8–72 characters (72 is where bcrypt stops
+reading), not one of the commonest passwords, not your own email or name,
+and at least "fair". The meter shows why a password falls short as you
+type. Show/hide, a Caps Lock warning, a "did you mean gmail.com?" hint,
+plain-language errors that each offer the next step, 60-second resend
+cooldowns, **Open Gmail/Outlook** buttons, and "sign out every other
+device" after a password change (on by default after a reset).
+
+Accounts stay private: "check your inbox" and "confirm your email" read
+the same whether or not the address has an account.
+
+The tests used `password123`, which the form now refuses. They sign up
+with a password that passes.
+
+### What the dashboard has to do
+
+`docs/AUTH-SETUP.md`: custom SMTP (the built-in mailer won't survive a
+launch), redirect URLs, minimum length 8, leaked-password protection,
+and the two branded templates in `supabase/email-templates/`.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script

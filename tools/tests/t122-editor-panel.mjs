@@ -59,7 +59,7 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 };
 const go = async hash => {
@@ -120,7 +120,7 @@ say('  and renders it, rather than an empty page', /Answer what the cohort flagg
 /* Now as the granted editor, who is not an admin. */
 await page.goto(B + '/index.html?r=' + Math.random() + '#/auth', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(900);
-await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('nimal@example.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('nimal@example.com', 'Lotus-pond-41'); });
 await go('#/editor');
 say('a granted editor is offered the panel', await hasTab('a[href="#/editor"]'));
 say('  and it opens', /Sets waiting to be read/.test(await title()), await title());

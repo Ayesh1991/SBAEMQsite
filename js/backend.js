@@ -297,6 +297,7 @@ const Backend = (() => {
       if (name.length < 2) throw new Error('Please enter your full name.');
       if (!emailOK(email)) throw new Error('Please enter a valid email address.');
       if (String(password).length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(password).length > 72) throw new Error('Password must be 72 characters or fewer.');
       const all = users();
       if (all[email]) throw new Error('An account with this email already exists. Try signing in.');
       const salt = randomSalt();
@@ -332,15 +333,21 @@ const Backend = (() => {
     }
     async function signOut() { del('session'); }
     async function requestPasswordReset() { throw new Error('Password recovery by email works on the deployed (cloud) site.'); }
+    /* Email links do not exist locally — an account is live the moment it
+       is made — so there is nothing to accept, nothing to resend and no
+       other device to sign out. They exist so the two lists match. */
+    async function acceptAuthLink() { throw new Error('Email links work on the deployed (cloud) site.'); }
+    async function resendVerification() {}
+    async function signOutOthers() {}
     async function updatePassword(newPassword) {
       const e = sessionEmail(); const all = users();
       if (!e || !all[e]) throw new Error('Not signed in.');
       if (String(newPassword).length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(newPassword).length > 72) throw new Error('Password must be 72 characters or fewer.');
       const salt = randomSalt();
       all[e].salt = salt; all[e].passHash = await sha256(salt + newPassword);
       write('users', all);
     }
-    function onPasswordRecovery() {}
     async function currentUser() {
       const email = sessionEmail(); const u = email ? users()[email] : null;
       return u ? publicUser(u) : null;
@@ -1712,7 +1719,7 @@ const Backend = (() => {
         status: u.status || 'approved' };
     }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile, publicCounts,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
@@ -1769,7 +1776,14 @@ const Backend = (() => {
          login the moment it was published, reviewed by nobody. See
          vendor/README.md for the hash and how to upgrade. */
       if (!window.supabase) await loadScript(SUPABASE_JS);
-      sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey);
+      /* detectSessionInUrl: false (v147). The client used to read an email
+         link's tokens out of the hash itself and then clear the hash —
+         which fired a hashchange that repainted whatever the router had
+         just drawn. The app now reads the link once (AuthKit.readLink)
+         and hands it to acceptAuthLink(), so the link's type decides the
+         screen and nothing races it. */
+      sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey,
+        { auth: { detectSessionInUrl: false, flowType: 'implicit', persistSession: true, autoRefreshToken: true } });
       return sb;
     }
     const SUPABASE_JS = 'vendor/supabase-js-2.120.0.js';
@@ -1805,9 +1819,27 @@ const Backend = (() => {
       return { papers: Number(data?.papers) || 0, sba: Number(data?.sba) || 0, emq: Number(data?.emq) || 0 };
     }
 
+    /* Where an email link comes back to: this page, with no route, so the
+       link's own #access_token=…&type=… is the whole hash. Must be on the
+       project's Redirect URLs list in the Supabase dashboard. */
+    const linkBack = () => location.origin + location.pathname;
+    /* The same floor the local backend and every form apply. Supabase's own
+       default is six; set it to 8 in the dashboard too — this is the
+       browser's copy, not the security. */
+    function passwordFloor(p) {
+      if (String(p || '').length < 8) throw new Error('Password must be at least 8 characters.');
+      if (String(p).length > 72) throw new Error('Password must be 72 characters or fewer.');
+    }
     async function signUp({ name, email, password, position }) {
       await ensureClient();
-      const { data, error } = await sb.auth.signUp({ email: norm(email), password, options: { data: { name, position: position || 'Registrar' } } });
+      passwordFloor(password);
+      /* A second sign-up for an address that already has an account comes
+         back looking like a first one (no session, identities: []) and no
+         email is sent. The app says the same thing either way — "if you
+         already have an account, sign in" — rather than telling anybody
+         who types an address whether that doctor is a member. */
+      const { data, error } = await sb.auth.signUp({ email: norm(email), password,
+        options: { data: { name, position: position || 'Registrar' }, emailRedirectTo: linkBack() } });
       if (error) throw new Error(error.message);
       const needsConfirmation = !data.session;      // Supabase returns no session when email confirmation is required
       if (data.session && data.user) {              // signed in immediately (confirmation off)
@@ -1825,18 +1857,34 @@ const Backend = (() => {
     async function signOut() { await ensureClient(); await sb.auth.signOut(); }
     async function requestPasswordReset(email) {
       await ensureClient();
-      const redirectTo = location.origin + location.pathname;
-      const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo });
+      const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo: linkBack() });
+      if (error) throw new Error(error.message);
+    }
+    /** The tokens an email link brought (AuthKit.readLink) become a session. */
+    async function acceptAuthLink(link) {
+      await ensureClient();
+      const { error } = link?.code
+        ? await sb.auth.exchangeCodeForSession(link.code)
+        : await sb.auth.setSession({ access_token: link?.access_token || '', refresh_token: link?.refresh_token || '' });
+      if (error) throw new Error(error.message);
+    }
+    async function resendVerification(email) {
+      await ensureClient();
+      const { error } = await sb.auth.resend({ type: 'signup', email: norm(email), options: { emailRedirectTo: linkBack() } });
+      if (error) throw new Error(error.message);
+    }
+    /* After a password change: every session but this one ends. Their
+       access tokens live out their hour; their refresh tokens are dead. */
+    async function signOutOthers() {
+      await ensureClient();
+      const { error } = await sb.auth.signOut({ scope: 'others' });
       if (error) throw new Error(error.message);
     }
     async function updatePassword(newPassword) {
       await ensureClient();
+      passwordFloor(newPassword);
       const { error } = await sb.auth.updateUser({ password: newPassword });
       if (error) throw new Error(error.message);
-    }
-    /* fires when the user lands here from a recovery email link */
-    function onPasswordRecovery(cb) {
-      ensureClient().then(() => sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') cb(); })).catch(() => {});
     }
 
     async function currentUser() {
@@ -3874,7 +3922,7 @@ const Backend = (() => {
     /* AI auth token for the Cloudflare function */
     async function getAccessToken() { await ensureClient(); const { data } = await sb.auth.getSession(); return data.session?.access_token || null; }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile, publicCounts,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,

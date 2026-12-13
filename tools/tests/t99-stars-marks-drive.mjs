@@ -41,7 +41,7 @@ await page.waitForTimeout(1000);
 await page.click('#auth-toggle'); await page.waitForTimeout(250);
 await page.fill('input[name=name]', 'Dr Didula Ayeshmantha');
 await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
-await page.fill('input[name=password]', 'password123');
+await page.fill('input[name=password]', 'Lotus-pond-41');
 await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 
 /* Three stations to work with. ST-A is the one from the screenshot: a
@@ -195,7 +195,7 @@ say('the star survives a reload',
 /* And it is one person's opinion, not the site's. */
 const otherSees = await page.evaluate(async () => {
   await Backend.signOut();
-  await Backend.signUp({ name: 'Dr Someone Else', email: 'else@example.com', password: 'password123' });
+  await Backend.signUp({ name: 'Dr Someone Else', email: 'else@example.com', password: 'Lotus-pond-41' });
   Stars.bust();
   await Stars.load();
   return Stars.of('ST-A');
@@ -203,7 +203,7 @@ const otherSees = await page.evaluate(async () => {
 say('another candidate does not inherit it', otherSees === '', otherSees || 'no mark');
 await page.evaluate(async () => {
   await Backend.signOut();
-  await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   Stars.bust(); await Stars.load();
 });
 

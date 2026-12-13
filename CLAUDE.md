@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 55 `<script>` tags in a
+exactly as they are committed; `index.html` loads 57 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -309,6 +309,22 @@ write `{ text, marks }`.
 - **Check access against a real Postgres** with `tools/db/` — the browser
   suite runs the local backend, which has no RLS at all.
 
+## Signing up and resetting (v147)
+
+- **An email link is read once, by `AuthKit.readLink()` in `route()`**,
+  and becomes `#/auth/link`. Its `type` picks the screen. Never match
+  links with a regex again — `type=signup` is not `type=recovery`. The
+  Supabase client is created with `detectSessionInUrl: false`. If it
+  reads the hash itself, it clears it, and the hashchange repaints over
+  the screen.
+- **One password rule: `AuthKit.strength`**, used by sign-up, reset and
+  profile. The backends hold the 8–72 floor. Tests sign up with a password
+  that passes the rule. `password123` is refused.
+- **Errors go through `AuthKit.friendly`**, and its `kind` decides the
+  next step offered (`unconfirmed` → resend, `credentials` → reset).
+- **"Check your inbox" never says whether an account exists.**
+- The dashboard half (SMTP, redirect URLs, templates): `docs/AUTH-SETUP.md`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -374,6 +390,7 @@ and must never appear in the repo.
 | Adaptive mocks | `js/simulator.js`, `js/blueprint.js` |
 | OSCE bank and stations | `js/osce.js` |
 | Course scoping | `js/course.js` |
+| Sign-in helpers (password rule, errors, links) | `js/auth-kit.js` |
 | Sponsored pre-roll | `js/ads.js` |
 | A group's page (wall/chat/files/papers) | `js/group.js` |
 | Schema, RLS, migrations | `supabase/schema.sql` |

@@ -103,7 +103,7 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1500);
 };
 
@@ -176,7 +176,7 @@ sec('3. AND IT IS STILL ONLY THE GROUP’S');
    still the database's answer, and §3 is the test that a page did not
    quietly become a door. */
 const outsider = await page.evaluate(async i => {
-  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41');
   return { groups: (await Backend.listChatRooms()).length,
     wall: (await Backend.listDiscussions({ roomId: i })).length };
 }, id);
@@ -200,7 +200,7 @@ say('each tab releases the surface the last one mounted',
 say('  and the module offers both handles to release',
   /renderChatPanel, releaseChatPanel, groupFiles/.test(tr));
 
-await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41'); });
 await page.goto(B + '/index.html?r=' + Math.random() + '#/group/' + id + '/wall', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2200);
 /* Walk the tabs in one session, the way a person would, and let the poll
@@ -237,7 +237,7 @@ say('  linking to its page', (index.links[0] || '').includes('#/group/'), index.
 say('  and offering the way to make another', index.New);
 
 /* Somebody in no groups is told how to start, not shown an empty box. */
-await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('sunil@example.com', 'password123'); });
+await page.evaluate(async () => { await Backend.signOut(); await Backend.signIn('sunil@example.com', 'Lotus-pond-41'); });
 await page.goto(B + '/index.html?r=' + Math.random() + '#/groups', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2000);
 const empty = await page.evaluate(() => ({

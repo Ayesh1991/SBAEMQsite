@@ -123,7 +123,7 @@ say('  and gives the sign-up, sign-in, reset and resend calls', lib.api);
 /* ---------------------------------------------------------------- */
 sec('3. A VISITOR IS TOLD HOW BIG THE BANK IS, NOT HANDED IT');
 await page.evaluate(async () => {
-  await Backend.signUp({ name: 'Dr Didula Ayeshmantha', email: 'ayeshmantha@gmail.com', password: 'password123' });
+  await Backend.signUp({ name: 'Dr Didula Ayeshmantha', email: 'ayeshmantha@gmail.com', password: 'Lotus-pond-41' });
   await Backend.publishPaper({ id: 't146-a', title: 'T146 A', categoryId: 'obstetrics', sba: 7, emq: 3, tracks: ['pgim-og-2'],
     review_status: 'published', questions: { sba: [], emq: [] } });
   await Backend.signOut();
@@ -151,9 +151,9 @@ const stamp = await page.evaluate(async () => {
   const h = await (await fetch('/index.html')).text();
   const sw = await (await fetch('/sw.js')).text();
   const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-  return { vs, sw: /aureum-v146/.test(sw) };
+  return { vs, sw: vs.length === 1 && sw.includes("'aureum-v" + vs[0] + "'") };
 });
-say('one version across every asset', stamp.vs.join() === '146', stamp.vs.join(', '));
+say('one version across every asset', stamp.vs.length === 1, stamp.vs.join(', '));
 say('  the service worker agrees', stamp.sw);
 
 console.log('\nerrors on the page: ' + (bad.length ? '\n  ' + bad.join('\n  ') : 'none'));

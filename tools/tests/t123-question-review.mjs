@@ -101,13 +101,13 @@ const signUp = async (name, email) => {
   await page.click('#auth-toggle'); await page.waitForTimeout(300);
   await page.fill('input[name=name]', name);
   await page.fill('input[name=email]', email);
-  await page.fill('input[name=password]', 'password123');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
   await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1600);
 };
 const signIn = async email => {
   await page.goto(B + '/index.html?r=' + Math.random() + '#/auth', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(900);
-  await page.evaluate(async e => { await Backend.signOut(); await Backend.signIn(e, 'password123'); }, email);
+  await page.evaluate(async e => { await Backend.signOut(); await Backend.signIn(e, 'Lotus-pond-41'); }, email);
 };
 const go = async hash => {
   await page.goto(B + '/index.html?r=' + Math.random() + hash, { waitUntil: 'domcontentloaded' });
@@ -223,7 +223,7 @@ sec('4. AND A TYPO FIX DOES NOT SEND IT BACK');
 /* The harsh alternative — any edit returns the set to the queue — would
    mean a one-character fix pulls a paper out of the bank mid-revision. */
 const typo = await page.evaluate(async () => {
-  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('ayeshmantha@gmail.com', 'Lotus-pond-41');
   const loaded = await Data.loadPaper('t123-new');
   const doc = JSON.parse(JSON.stringify(loaded.paper));
   doc.sba[0].stem = 'Which first? (corrected)';
@@ -240,7 +240,7 @@ say('  and it does not reappear in the queue', !typo.queue.includes('t123-new'),
 
 /* A candidate may not record a review, whatever they send. */
 const notEditor = await page.evaluate(async () => {
-  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'password123');
+  await Backend.signOut(); await Backend.signIn('nimal@example.com', 'Lotus-pond-41');
   const out = {};
   try { await Backend.listForReview(); } catch (e) { out.list = e.message; }
   try { await Backend.submitReview('papers', 't123-new', ['x']); } catch (e) { out.submit = e.message; }
