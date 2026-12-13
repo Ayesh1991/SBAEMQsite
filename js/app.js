@@ -472,13 +472,25 @@
     });
 
     try {
-      await Data.loadSyllabus();
-      const papers = await Data.myPapers();
-      let sba = 0, emq = 0;
-      papers.forEach(p => { sba += (p.sba || 0); emq += (p.emq || 0); });
+      /* WHAT SOMEBODY DECIDING WHETHER TO SIGN UP IS SHOWN (v146). Before
+         section 41 a signed-out visitor could read the whole bank, so the
+         landing page simply counted it. Now they cannot — rightly — and
+         are given the size of the bank as numbers from public_counts(),
+         which is all a landing page ever needed. A member's count is
+         still of what they can actually open. */
+      let n = 0, sba = 0, emq = 0;
+      if (user) {
+        await Data.loadSyllabus();
+        const papers = await Data.myPapers();
+        n = papers.length;
+        papers.forEach(p => { sba += (p.sba || 0); emq += (p.emq || 0); });
+      } else {
+        const c = await Backend.publicCounts();
+        n = c.papers; sba = c.sba; emq = c.emq;
+      }
       const host = document.getElementById('hero-stats');
       if (host) host.innerHTML = `
-        <div class="hero-stat"><strong>${papers.length}</strong><span>Papers</span></div>
+        <div class="hero-stat"><strong>${n}</strong><span>Papers</span></div>
         <div class="hero-stat"><strong>${sba}</strong><span>SBA questions</span></div>
         <div class="hero-stat"><strong>${emq}</strong><span>EMQ items</span></div>`;
     } catch { /* decorative */ }

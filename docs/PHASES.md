@@ -1224,6 +1224,51 @@ correctly from now on.
 
 ---
 
+## v146 — Who may read what, decided where it cannot be talked round
+
+Found while auditing sign-up and password reset. Every item below was
+reproduced against a real Postgres running the real `schema.sql`, as the
+real `anon` and `authenticated` roles, before it was closed — and
+`tools/db/access-probe.sql` is that check, committed, so it can be run
+again (see `tools/db/README.md`). **After merging, run
+`supabase/schema.sql`** — section 41 is new.
+
+### Four holes
+
+- **An anonymous visitor could read the whole free course.** The anon key
+  is public — it has to be — and `can_read_tracks()` let anybody read a
+  free course. A three-line script downloaded the Part 2 bank with no
+  account.
+- **Approval was enforced only in the browser.** `renderApprovalGate()`
+  hid the app from a pending sign-up; the database served them everything.
+- **Every member could read every member's email**, through
+  "profiles card read", which granted every column of every profile to
+  anybody signed in. The chat list and the wall used the email only as a
+  fallback name.
+- **`plan` and `user_no` could be set by their own holder.** `plan` was
+  added in v139 and never put behind `protect_feature_flags()`.
+
+### What the database asks now
+
+`can_read_tracks()` is staff, or **approved** and (free course or a live
+enrolment). `is_approved()` reads the caller's own profile, and an unknown
+caller is not approved. The preview paper is still readable to anybody —
+it is the point of a preview. `public_counts()` gives a signed-out visitor
+the size of the bank as three numbers, which is all the landing page ever
+needed. Members see each other through **`user_directory`** (id, number,
+name, avatar), which anonymous visitors cannot read. A profile may only be
+*created* as a pending, free student, and only an admin may change
+`feature_flags`, `status`, `role`, `plan` or `user_no`.
+
+### The login library is ours
+
+`supabase-js` came from `cdn.jsdelivr.net/…@2` — no exact version, no
+integrity check — so every release went into the sign-in page the moment
+it was published. It is now `vendor/supabase-js-2.120.0.js`, byte-identical
+to the npm release, with its hash and upgrade steps in `vendor/README.md`.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script

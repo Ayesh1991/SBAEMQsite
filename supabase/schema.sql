@@ -2536,3 +2536,109 @@ exception when duplicate_object then null; end $$;
 drop policy if exists ad_impressions_editor_clear_own on public.ad_impressions;
 create policy ad_impressions_editor_clear_own on public.ad_impressions for delete
   using (user_id = auth.uid() and public.is_editor());
+
+-- ============================================================
+-- 41) WHO MAY READ WHAT, AND WHAT ANYBODY MAY SEE OF ANYBODY ELSE (v146)
+--
+-- An audit of sign-up found the gate was in the browser and nowhere else.
+-- Every one of these was reproduced against a real Postgres with
+-- Supabase's roles before it was changed — see t146.
+--
+--   * AN ANONYMOUS VISITOR COULD READ THE WHOLE FREE COURSE. Every content
+--     policy is `is_preview or can_read_tracks(tracks)`, applied to every
+--     role, and can_read_tracks let a free course through without asking
+--     who was reading. pgim-og-2 is free, the anon key is public in
+--     js/config.js, so the published Part 2 bank — answers, rationales,
+--     marking schemes — was one REST call away from anybody. Section 1b's
+--     own note says what was meant: `is_preview` is "readable by anybody";
+--     everything else needs an entitled member. A free course now means
+--     free to an approved member, not free to the internet.
+--
+--   * APPROVAL WAS A SCREEN, NOT A RULE. "Awaiting approval" is drawn by
+--     the app, but nothing in the database looked at `status`, so a
+--     pending account read everything with its own token. Rule 4: a filter
+--     in the browser is never the security. can_read_tracks now requires
+--     an approved account, which is exactly what the app already shows —
+--     nobody who can use AUREUM today loses anything.
+--
+--   * EVERY MEMBER'S EMAIL WAS READABLE BY EVERY MEMBER. "profiles card
+--     read" opened every column of every profile to anyone signed in —
+--     email, status, role, plan, exam date — while user_directory's own
+--     comment says "Nothing else about the row is exposed". The policy is
+--     gone; a member's card (name, number, avatar) comes from the view.
+--
+--   * AND THE VIEW WAS OPEN TO THE INTERNET. It was granted to
+--     `authenticated`, but Supabase grants every new view to `anon` by
+--     default and nothing revoked it: names and user numbers of every
+--     member, without signing in.
+--
+--   * TWO COLUMNS A USER COULD SET ON THEMSELVES. `plan` (v139 — the paid
+--     tier; setting it to 'paid' switched the ads off and will unlock
+--     whatever paid gates) and `user_no`, the number money is sent to. A
+--     member could take a number the sequence had not reached, and the
+--     sign-up that later drew it would fail on the unique index.
+-- ============================================================
+
+create or replace function public.is_approved() returns boolean
+  language sql stable security definer set search_path = public as $$
+  select coalesce((select status = 'approved' from public.profiles where id = auth.uid()), false);
+$$;
+
+create or replace function public.can_read_tracks(t text[]) returns boolean
+  language sql stable security definer set search_path = public as $$
+  select public.is_editor()
+      or (public.is_approved() and (
+              exists (select 1 from public.tracks k where k.id = any(t) and k.is_free)
+           or exists (select 1 from public.enrolments e
+                      where e.user_id = auth.uid() and e.track_id = any(t)
+                        and e.status = 'active'
+                        and (e.valid_until is null or e.valid_until > now()))));
+$$;
+
+-- The landing page shows how big the bank is to somebody deciding whether
+-- to sign up. That is a NUMBER, so it is served as one — a count, not the
+-- rows — and it is the only thing about the bank an anonymous visitor
+-- gets. The cast is guarded so one malformed count cannot break the page.
+create or replace function public.public_counts() returns json
+  language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'papers', count(*),
+    'sba', coalesce(sum(case when meta->>'sba' ~ '^\d+$' then (meta->>'sba')::int else 0 end), 0),
+    'emq', coalesce(sum(case when meta->>'emq' ~ '^\d+$' then (meta->>'emq')::int else 0 end), 0))
+  from public.papers
+  where review_status = 'published' and archived_at is null
+    and exists (select 1 from public.tracks k where k.id = any(papers.tracks) and k.is_live);
+$$;
+grant execute on function public.public_counts() to anon, authenticated;
+
+-- A member's card: name, number, avatar. Nothing else, and only to members.
+drop policy if exists "profiles card read" on public.profiles;
+create or replace view public.user_directory as
+  select id, user_no, name, avatar_url from public.profiles where user_no is not null;
+revoke all on public.user_directory from anon;
+grant select on public.user_directory to authenticated;
+
+-- Granted downwards by an admin, never claimed upwards by its holder —
+-- now including plan and user_no. Redefined HERE, not in section 1:
+-- this file runs top to bottom on a fresh database, and section 1 runs
+-- before either column exists — a trigger that named them there would
+-- fail the first profile update of the run.
+create or replace function public.protect_feature_flags()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    if new.feature_flags is distinct from old.feature_flags then new.feature_flags := old.feature_flags; end if;
+    if new.status  is distinct from old.status  then new.status  := old.status;  end if;
+    if new.role    is distinct from old.role    then new.role    := old.role;    end if;
+    if new.plan    is distinct from old.plan    then new.plan    := old.plan;    end if;
+    if new.user_no is distinct from old.user_no then new.user_no := old.user_no; end if;
+  end if;
+  return new;
+end $$;
+
+-- And on the way IN. The sign-up trigger always makes the row first, so
+-- this should never matter — which is exactly when a hole goes unnoticed.
+-- A row a user inserts for themselves starts where everybody starts.
+drop policy if exists "own profile insert" on public.profiles;
+create policy "own profile insert" on public.profiles for insert
+  with check (auth.uid() = id and role = 'student' and status = 'pending' and plan = 'free');

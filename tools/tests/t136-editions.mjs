@@ -68,7 +68,10 @@ say('  and only an editor may set it',
 const prose = sql.replace(/^\s*--/gm, '').replace(/\s+/g, ' ');
 say('  while nothing narrows what may be READ',
   /archived row stays readable for exactly that reason/.test(prose)
-  && !/create policy[\s\S]*archived_at is null/.test(sql));
+  /* Within ONE policy statement. Spanning to the end of the file made
+     v146's public_counts() — a landing-page count, not a read policy —
+     look like a policy that hides archived rows. */
+  && !/create policy[^;]*archived_at is null/.test(sql));
 
 say('both backends can set an edition and archive',
   (be.match(/async function setEdition\(/g) || []).length === 2

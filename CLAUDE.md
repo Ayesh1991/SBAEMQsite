@@ -287,6 +287,28 @@ strings everywhere and rejects objects by design. `withPointStrings` in
 `js/backend.js` converts on read and on write, in both backends. Never
 write `{ text, marks }`.
 
+## Who may read what (v146)
+
+- **Approval is the database's decision.** `can_read_tracks()` asks
+  `is_approved()`; `renderApprovalGate()` is only the screen that says so.
+  A pending sign-up and an anonymous visitor read the preview paper and
+  nothing else. Never let a content read policy skip `can_read_tracks()`.
+- **Another member is a card, never a row.** `user_directory` (id,
+  `user_no`, name, avatar) is the only cross-member read; it is closed to
+  `anon`. Never re-add a policy that lets members read each other's
+  `profiles` — that is every email to everybody. An admin reads emails
+  through "profiles dev read", and that is the only path.
+- **Anything about a person that money or rank hangs on is guarded** by
+  `protect_feature_flags()` — `feature_flags`, `status`, `role`, `plan`,
+  `user_no`. A new column like that goes in the same trigger, in section
+  41, the same release. `plan` was added in v139 without it.
+- **A signed-out page counts with `public_counts()`**, never by reading
+  the bank.
+- **`supabase-js` is vendored** at one exact version (`vendor/`). Never
+  load it from a CDN again; upgrade by the steps in `vendor/README.md`.
+- **Check access against a real Postgres** with `tools/db/` — the browser
+  suite runs the local backend, which has no RLS at all.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in

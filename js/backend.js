@@ -283,6 +283,15 @@ const Backend = (() => {
 
     async function init() {}
 
+    /* The same answer the cloud's public_counts() gives: published, not
+       archived, nothing more than the numbers. */
+    async function publicCounts() {
+      const live = read('published', []).filter(p => (!p.review_status || p.review_status === 'published') && !p.archivedAt);
+      return { papers: live.length,
+        sba: live.reduce((n, p) => n + (Number(p.sba) || 0), 0),
+        emq: live.reduce((n, p) => n + (Number(p.emq) || 0), 0) };
+    }
+
     async function signUp({ name, email, password, position }) {
       name = String(name || '').trim(); email = norm(email);
       if (name.length < 2) throw new Error('Please enter your full name.');
@@ -1703,7 +1712,7 @@ const Backend = (() => {
         status: u.status || 'approved' };
     }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
@@ -1754,10 +1763,16 @@ const Backend = (() => {
     let sb = null;
     async function ensureClient() {
       if (sb) return sb;
-      if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');
+      /* OUR OWN COPY, ONE EXACT VERSION (v146). This was
+         cdn.jsdelivr.net/…/supabase-js@2 — no exact version and no
+         integrity check, so every new release went straight into the
+         login the moment it was published, reviewed by nobody. See
+         vendor/README.md for the hash and how to upgrade. */
+      if (!window.supabase) await loadScript(SUPABASE_JS);
       sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey);
       return sb;
     }
+    const SUPABASE_JS = 'vendor/supabase-js-2.120.0.js';
     function loadScript(src) {
       return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load Supabase library.')); document.head.appendChild(s); });
     }
@@ -1778,6 +1793,16 @@ const Backend = (() => {
         if (!data || data.length < 1000) break;
       }
       return out;
+    }
+
+    /* How big the bank is, for somebody who has not signed up yet (v146).
+       A count, served as a count: since section 41 an anonymous visitor
+       cannot read the rows, and should not have been able to. */
+    async function publicCounts() {
+      await ensureClient();
+      const { data, error } = await sb.rpc('public_counts');
+      if (error) throw new Error(error.message);
+      return { papers: Number(data?.papers) || 0, sba: Number(data?.sba) || 0, emq: Number(data?.emq) || 0 };
     }
 
     async function signUp({ name, email, password, position }) {
@@ -2827,8 +2852,7 @@ const Backend = (() => {
         .select('user_id, question_key, flag_note, resolved, updated_at')
         .eq('flagged', true).order('updated_at', { ascending: false });
       if (error) throw new Error(error.message);
-      const { data: profs } = await sb.from('profiles').select('id, name, email');
-      const who = {}; (profs || []).forEach(p => who[p.id] = p);
+      const who = await whoIs();
       const out = (data || []).map(r => ({ questionKey: r.question_key, flagNote: r.flag_note || '',
         userName: who[r.user_id]?.name || '', userEmail: who[r.user_id]?.email || r.user_id,
         updated: r.updated_at, resolved: !!r.resolved }));
@@ -3226,10 +3250,29 @@ const Backend = (() => {
         .sort((x, y) => y.percent - x.percent);
     }
 
+    /* ANOTHER MEMBER IS A CARD, NOT A ROW (v146). These read `profiles`
+       directly, which "profiles card read" allowed for every column of
+       every member — email included — to anybody signed in; the email
+       was used here only as a fallback name. user_directory is the view
+       that exposes id, number, name and avatar and nothing else, and it
+       is all a chat list or a face on the wall needs. */
+    const cardName = p => p.name || (p.user_no ? 'Member ' + p.user_no : 'A member');
+    /* Who wrote a flag or a proposal: the name from the directory for any
+       editor; the email only where the database already shows it to the
+       reader — an admin, through "profiles dev read". An editor sees a
+       name and a number, which is all a correction needs. */
+    async function whoIs() {
+      const who = {};
+      const { data: cards } = await sb.from('user_directory').select('id,name,user_no');
+      (cards || []).forEach(p => who[p.id] = { name: cardName(p) });
+      const { data: rows } = await sb.from('profiles').select('id,email');
+      (rows || []).forEach(p => { if (who[p.id]) who[p.id].email = p.email; else who[p.id] = { name: '', email: p.email }; });
+      return who;
+    }
     async function listChatPeople() {
       await ensureClient(); const id = await uid();
-      const { data } = await sb.from('profiles').select('id,name,email,avatar_url,user_no').neq('id', id).limit(200);
-      return (data || []).map(p => ({ id: p.id, name: p.name || (p.email || '').split('@')[0],
+      const { data } = await sb.from('user_directory').select('id,name,avatar_url,user_no').neq('id', id).limit(200);
+      return (data || []).map(p => ({ id: p.id, name: cardName(p),
         userNo: p.user_no || '', avatar: p.avatar_url || '' }));
     }
     /* Searched through user_directory, which is the view that exposes id,
@@ -3250,9 +3293,9 @@ const Backend = (() => {
     /** Name + avatar for everyone, so the wall and chat can show faces. */
     async function listMemberCards() {
       await ensureClient();
-      const { data } = await sb.from('profiles').select('id,name,email,avatar_url').limit(300);
+      const { data } = await sb.from('user_directory').select('id,name,avatar_url,user_no').limit(300);
       const m = {};
-      (data || []).forEach(p => m[p.id] = { name: p.name || (p.email || '').split('@')[0], avatar: p.avatar_url || '' });
+      (data || []).forEach(p => m[p.id] = { name: cardName(p), avatar: p.avatar_url || '' });
       return m;
     }
 
@@ -3717,8 +3760,7 @@ const Backend = (() => {
         .select('id, question_key, reviewer_id, proposed, note, status, created_at')
         .order('created_at', { ascending: false });
       if (error) throw new Error(error.message);
-      const { data: profs } = await sb.from('profiles').select('id, name, email');
-      const who = {}; (profs || []).forEach(x => who[x.id] = x);
+      const who = await whoIs();
       return (data || []).map(r => ({ id: r.id, questionKey: r.question_key, proposed: r.proposed, note: r.note || '',
         status: r.status, created: r.created_at,
         reviewerName: who[r.reviewer_id]?.name || '', reviewerEmail: who[r.reviewer_id]?.email || r.reviewer_id }));
@@ -3832,7 +3874,7 @@ const Backend = (() => {
     /* AI auth token for the Cloudflare function */
     async function getAccessToken() { await ensureClient(); const { data } = await sb.auth.getSession(); return data.session?.access_token || null; }
 
-    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile,
+    return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, onPasswordRecovery, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
       myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
