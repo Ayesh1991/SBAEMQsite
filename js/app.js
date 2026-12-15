@@ -1140,7 +1140,7 @@
             <td>${esc(a.paperTitle)}</td>
             <td><span class="chip chip-${a.kind.toLowerCase()}">${a.kind}</span></td>
             <td class="muted">${a.studyMode ? 'Study' : 'Exam'}</td>
-            <td><strong class="${a.percent >= 70 ? 'good' : a.percent >= 50 ? '' : 'bad'}">${a.percent}%</strong> <span class="muted">(${a.correct}/${a.total})</span></td>
+            <td><strong class="${a.percent >= 70 ? 'good' : a.percent >= 50 ? '' : 'bad'}">${a.percent}%</strong> <span class="muted">(${a.maxMarks != null ? `${a.marks}/${a.maxMarks} marks` : `${a.correct}/${a.total}`})</span></td>
             <td class="muted">${new Date(a.date).toLocaleDateString()}</td>
             <td><a class="link" href="#/results/${a.id}">Review</a></td>
           </tr>`).join('')}</tbody>
@@ -1811,6 +1811,32 @@
 
   /* ================= results & review ================= */
 
+
+  /* THE T/F MARK, QUESTION BY QUESTION (v148). The rule — right minus
+     wrong, never below nought per question — is Quiz.tfMarks; this only
+     shows it, so a candidate can see why 3 right and 2 wrong is 1 mark. */
+  function tfMarksHTML(attempt) {
+    const rows = attempt.tf || [];
+    if (!rows.length) return '';
+    return `
+      <div class="card tf-marks" data-animate>
+        <h3 class="card-title">True/false — marks by question</h3>
+        <p class="muted tiny">${esc(Quiz.TF_RULE)}</p>
+        <div class="table-scroll"><table class="table tf-marks-table">
+          <thead><tr><th>Question</th><th>Right</th><th>Wrong</th><th>Blank</th><th>Mark</th></tr></thead>
+          <tbody>${rows.map((b, n) => `
+            <tr${b.right - b.wrong < 0 ? ' class="tf-floored"' : ''}>
+              <td>Question ${n + 1}</td><td class="good">${b.right}</td><td class="bad">${b.wrong}</td>
+              <td class="muted">${b.blank}</td>
+              <td><strong>${b.mark}</strong> / ${b.size}${b.right - b.wrong < 0
+                ? ` <span class="muted tiny" title="${b.right} − ${b.wrong} = ${b.right - b.wrong}, and a question never scores below 0">(not ${b.right - b.wrong})</span>` : ''}</td>
+            </tr>`).join('')}</tbody>
+          <tfoot><tr><td colspan="4">True/false total</td>
+            <td><strong>${rows.reduce((n, b) => n + b.mark, 0)}</strong> / ${rows.reduce((n, b) => n + b.size, 0)}</td></tr></tfoot>
+        </table></div>
+      </div>`;
+  }
+
   async function renderResults(attemptId, user) {
     await Data.loadSyllabus();
     const attempt = await Backend.getAttempt(attemptId);
@@ -1830,7 +1856,9 @@
           <p class="kicker">${esc(attempt.paperTitle)} · ${attempt.kind} · ${attempt.studyMode ? 'Study' : 'Exam'}${attempt.timedOut ? ' · time expired' : ''}</p>
           <div class="score-hero"><span id="score-big">0%</span></div>
           <p class="verdict ${verdict.cls}">${verdict.label}</p>
-          <p class="muted">${attempt.correct} of ${attempt.total} correct ·
+          <p class="muted">${attempt.maxMarks != null
+              ? `<strong>${attempt.marks} of ${attempt.maxMarks} marks</strong> · ${attempt.correct} of ${attempt.total} answers right`
+              : `${attempt.correct} of ${attempt.total} correct`} ·
             ${Math.floor(attempt.durationSec / 60)}m ${attempt.durationSec % 60}s ·
             <strong class="gold">+${attempt.xpGained} XP</strong></p>
           <div class="results-actions">
@@ -1839,6 +1867,7 @@
             <a class="btn btn-ghost" href="#/dashboard">Dashboard</a>
           </div>
         </header>
+        ${tfMarksHTML(attempt)}
         ${questions ? `
           <h2 class="review-title" data-animate>Answer review</h2>
           <div class="review-list">
@@ -2865,7 +2894,7 @@
           <h1 class="page-title">${esc(title)}</h1>
           <p class="muted er-help">
             <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>1</kbd>–<kbd>9</kbd> set the answer ·
-            <kbd>Enter</kbd> accept and go on. Saves when you pause and when you move on.</p>
+            <kbd>Enter</kbd> accept and go on · <kbd>C</kbd> copy the question. Saves when you pause and when you move on.</p>
         </header>
         <div class="er-statusrow">
           <div class="er-progress"><span id="er-bar"></span></div>
@@ -3010,6 +3039,8 @@
               <span class="chip chip-${String(kindOf[i]).toLowerCase()}">${esc(kindOf[i])}</span>
               <span class="er-qnum">${esc(kindOf[i])} ${questions[i].number}</span>
               ${seen.has(i) ? '<span class="er-read">✓ read</span>' : ''}
+              ${kindOf[i] !== 'OSCE' ? `<button type="button" class="btn btn-ghost btn-sm er-copy" id="er-copy"
+                title="Copy the question${kindOf[i] === 'TF' ? ' and all its statements' : ' and its options'} — not the answer, explanation or hook — to paste into Gemini, NotebookLM, Claude or ChatGPT (C)">📋 Copy question</button>` : ''}
             </div>
             ${fieldsHTML()}
           </div>
@@ -3027,6 +3058,25 @@
         grow(el); setOption(i, Number(el.dataset.o), el.value); rebuild(); paintPreview(); touched();
       }));
       qHost.querySelectorAll('[data-opt]').forEach(el => el.addEventListener('click', () => setAnswer(Number(el.dataset.opt))));
+      qHost.querySelector('#er-copy')?.addEventListener('click', copyCurrent);
+    }
+
+    /* COPY FOR AN OUTSIDE MODEL (v148). The same text a candidate's
+       "Copy question" gives — Ecosystem.questionText, the one definition:
+       the scenario, the lead-in and the options, or a T/F lead-in with
+       every statement. Never the answer, explanation or hook, so the model
+       is asked cold and its answer can be checked against ours. Taken
+       from the working copy, so it is what is on screen, edits included. */
+    async function copyCurrent() {
+      if (kindOf[i] === 'OSCE') return;
+      const btn = qHost.querySelector('#er-copy');
+      const text = Ecosystem.questionText(Quiz.snapshotQuestion(questions[i]));
+      const ok = await Ecosystem.copyText(text);
+      if (!btn || !btn.isConnected) return;
+      btn.textContent = ok ? '✓ Copied — paste it in' : '⚠ Press ⌘/Ctrl-C';
+      btn.classList.toggle('is-done', ok);
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { if (btn.isConnected) { btn.textContent = '📋 Copy question'; btn.classList.remove('is-done'); } }, 2200);
     }
 
     function setAnswer(n) {
@@ -3063,6 +3113,7 @@
       if (ev.key === 'j' || ev.key === 'ArrowDown' || ev.key === 'ArrowRight') { ev.preventDefault(); move(1); }
       else if (ev.key === 'k' || ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') { ev.preventDefault(); move(-1); }
       else if (/^[1-9]$/.test(ev.key)) { ev.preventDefault(); setAnswer(Number(ev.key) - 1); }
+      else if ((ev.key === 'c' || ev.key === 'C') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); copyCurrent(); }
     };
     /* Leaving with something unsaved asks first; leaving by the app's own
        navigation saves on the way out. */

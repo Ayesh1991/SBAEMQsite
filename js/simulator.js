@@ -464,7 +464,7 @@ const Simulator = (() => {
               <tr>
                 <td>${m.custom ? '🎨' : 'Mock ' + hist.mocks.slice(i).filter(x => !x.custom).length}</td>
                 <td class="muted">${new Date(m.date).toLocaleDateString()}</td>
-                <td><strong class="${m.percent >= 70 ? 'good' : m.percent >= 50 ? '' : 'bad'}">${m.percent}%</strong> <span class="muted">(${m.correct}/${m.scored})</span></td>
+                <td><strong class="${m.percent >= 70 ? 'good' : m.percent >= 50 ? '' : 'bad'}">${m.percent}%</strong> <span class="muted">(${m.maxMarks != null ? `${m.marks}/${m.maxMarks} marks` : `${m.correct}/${m.scored}`})</span></td>
                 <td class="muted">${m.sbaCount || 0}/${m.emqCount || 0}${m.tfCount > 0 ? '/' + m.tfCount : ''}</td>
                 <td class="muted">${(m.excludedKeys || []).length}</td>
                 <td><a class="link" href="#/simulator/result/${encodeURIComponent(m.id)}">Review</a></td>

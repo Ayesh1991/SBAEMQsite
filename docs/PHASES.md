@@ -1322,6 +1322,45 @@ and the two branded templates in `supabase/email-templates/`.
 
 ---
 
+## v148 — Copy a question out; T/F marked the way the exam marks it
+
+### Copy question, on the editor's screen too
+
+The candidate's answer review had **📋 Copy question** (behind the
+AI-ecosystem switch). The editor's review screen had none. It now has a
+button on every question, and **C** does the same. Both use
+`Ecosystem.questionText`, the one definition: the scenario, lead-in and
+lettered options, never the answer, explanation or memory hook, so the
+outside model is asked cold. The copy comes from the working copy, so it
+includes any unsaved edits on screen.
+
+A **T/F copy is the whole question**, the lead-in and all five
+statements, from either screen. Before this it was one statement on its
+own, which is not the question that was asked. A flattened T/F statement
+now carries `block` and `statements`. `number` is untouched, so no key
+moves (rule 5).
+
+### T/F negative marking, never below nought a question
+
+The exam's rule: each statement scores +1 right, −1 wrong, 0 blank, and
+a question's mark is the sum floored at zero. 3 right 2 wrong is 1,
+4 right 1 wrong is 3, 2 right 3 wrong is 0 (not −1). Before this release
+there was no negative marking at all. `Quiz.tfMarks` is the only place
+that decides it, and both readers, the live score, `buildAttempt`, the
+results page and the history read it.
+
+- An attempt with T/F gains `marks`, `maxMarks` and `tf` (one row per
+  question), and its **percent is of marks**. A mock that mixes SBA with
+  T/F gives SBA one mark each. Without T/F, an attempt is exactly what it
+  was, with no new fields.
+- `correct` stays the raw count of right answers, because the history,
+  XP and the weakness profile read it as that.
+- Statements are grouped by **paper and question** (`tfBlockKey`),
+  because a mock draws statements from many papers.
+- Attempts saved before v148 keep the percentage they were given.
+
+---
+
 ## Not on this list, deliberately
 
 - **A build step.** It has been proposed twice and refused twice. 54 script
