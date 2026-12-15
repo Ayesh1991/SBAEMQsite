@@ -229,8 +229,13 @@ const Rapid = (() => {
     const el = state.container.querySelector('#rpd-score');
     if (!el) return;
     const n = answered(), total = state.questions.length;
+    /* Marks by the same rule as the attempt — Quiz.tfMarks — so the
+       running figure is the one the results page will show. */
+    const m = Quiz.tfMarks(state.questions.map((q, i) => state.answers[i] == null ? null
+      : { kind: 'TF', block: Quiz.tfBlockKey(qkey(i), q), chosen: state.answers[i], isCorrect: state.answers[i] === q.answer }).filter(Boolean));
+    el.title = Quiz.TF_RULE;
     el.innerHTML = n
-      ? `<b>${correctN()}</b> / ${n} right <i>· ${total - n} left</i>`
+      ? `<b>${correctN()}</b> / ${n} right · <b>${m.marks}</b> mark${m.marks === 1 ? '' : 's'} <i>· ${total - n} left</i>`
       : `${total} statements`;
   }
 
@@ -268,7 +273,7 @@ const Rapid = (() => {
       scored++; if (ok) correct++;
       return { chosen: answers[i], correct: q.answer, isCorrect: ok, excluded: false,
         qkey: qkey(i), bucket: q.bucket || '', area: q.area || '', kind: q.kind,
-        timeSec: state.qTime[i] || 0 };
+        timeSec: state.qTime[i] || 0, block: Quiz.tfBlockKey(qkey(i), q) };
     });
     try {
       const rows = detail.filter(d => d.chosen != null).map(d => ({ k: d.qkey, ok: d.isCorrect, t: d.timeSec }));

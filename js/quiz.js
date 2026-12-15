@@ -432,7 +432,10 @@ const Quiz = (() => {
     return {
       kind: q.kind, theme: q.theme || '', instruction: q.instruction || '',
       stem: q.stem, lead: q.lead || '', options: q.options || [], answer: q.answer,
-      preLettered: !!q.preLettered, rationale: q.rationale || '', hook: q.hook || '', reference: q.reference || ''
+      preLettered: !!q.preLettered, rationale: q.rationale || '', hook: q.hook || '', reference: q.reference || '',
+      /* A T/F statement travels with its whole question, so a copy for an
+         outside model is the lead-in and all five, not one line of it. */
+      ...(Array.isArray(q.statements) && q.statements.length ? { statements: q.statements.slice() } : {})
     };
   }
 
@@ -452,7 +455,18 @@ const Quiz = (() => {
     let correct = 0;
     state.revealed.forEach((r, i) => { if (r && state.answers[i] === state.questions[i].answer) correct++; });
     const el = state.container.querySelector('#study-score');
-    if (el) el.innerHTML = done ? `Score so far: <strong>${correct}/${done}</strong>` : 'Pick an answer to see the explanation';
+    if (!el) return;
+    if (!done) { el.innerHTML = 'Pick an answer to see the explanation'; return; }
+    /* T/F is marked by the question, so the running score says marks. */
+    if (state.questions.some(q => q.kind === 'TF')) {
+      const m = tfMarks(state.questions.map((q, i) => state.revealed[i] && q.kind === 'TF'
+        ? { kind: 'TF', block: tfBlockKey(questionKey(i), q), chosen: state.answers[i], isCorrect: state.answers[i] === q.answer }
+        : null).filter(Boolean));
+      el.innerHTML = `${correct}/${done} right · <strong>${m.marks}</strong> mark${m.marks === 1 ? '' : 's'} so far`;
+      el.title = TF_RULE;
+      return;
+    }
+    el.innerHTML = `Score so far: <strong>${correct}/${done}</strong>`;
   }
 
   /* ---------------- notes ---------------- */
@@ -535,7 +549,8 @@ const Quiz = (() => {
       const ok = answers[i] === q.answer;
       const excluded = state.flawed.has(i);            // simulator: flawed questions don't count
       if (!excluded) { scored++; if (ok) correct++; }
-      return { chosen: answers[i], correct: q.answer, isCorrect: ok, excluded, qkey: questionKey(i), bucket: q.bucket || '', area: q.area || '', kind: q.kind, timeSec: state.qTime[i] || 0 };
+      return { chosen: answers[i], correct: q.answer, isCorrect: ok, excluded, qkey: questionKey(i), bucket: q.bucket || '', area: q.area || '', kind: q.kind, timeSec: state.qTime[i] || 0,
+        ...(q.kind === 'TF' ? { block: tfBlockKey(questionKey(i), q) } : {}) };
     });
     // feed the cohort-wide empirical difficulty meter (fire-and-forget)
     try {
@@ -565,9 +580,52 @@ const Quiz = (() => {
      the next mock, the marksheet and the review page, so two builders
      that drifted apart would show up as a candidate's history quietly
      disagreeing with itself rather than as anything throwing. */
+  /* T/F MARKING (v148) — the exam's rule, decided here and nowhere else.
+     A T/F question is a lead-in and (usually) five statements. Each
+     statement: +1 right, −1 wrong, 0 left blank. The QUESTION's mark is
+     the sum, but never below nought: 3 right 2 wrong is 1, 4 right 1
+     wrong is 3, 2 right 3 wrong is 0 — not −1. So a bad question costs
+     that question, and nothing from the next one.
+     `block` groups the statements of one question. It carries the paper
+     (see tfBlockKey) because a mock draws statements from many papers,
+     and block 0 of one paper is not block 0 of another. */
+  const TF_RULE = 'True/false: +1 for each right statement, −1 for each wrong one, 0 if left blank — and a question never scores below 0.';
+  function tfBlockKey(qkey, q) {
+    const paper = String(qkey || '').split(':TF:')[0];
+    return paper + '#' + (q && q.block != null ? q.block : 'n' + (q?.number ?? ''));
+  }
+  function tfMarks(detail) {
+    const by = new Map();
+    (detail || []).forEach(d => {
+      if (!d || d.kind !== 'TF' || d.excluded) return;
+      const k = d.block != null ? d.block : (d.qkey || Math.random());
+      const b = by.get(k) || { block: k, size: 0, right: 0, wrong: 0, blank: 0, mark: 0 };
+      b.size++;
+      if (d.chosen == null) b.blank++; else if (d.isCorrect) b.right++; else b.wrong++;
+      by.set(k, b);
+    });
+    const blocks = [...by.values()];
+    blocks.forEach(b => { b.mark = Math.max(0, b.right - b.wrong); });
+    return { blocks, marks: blocks.reduce((n, b) => n + b.mark, 0), max: blocks.reduce((n, b) => n + b.size, 0) };
+  }
+
   function buildAttempt(a) {
     const meta = a.loaded.meta, path = a.loaded.path || {};
     const scored = a.scored || 0;
+    /* With T/F in it, the percentage is of MARKS: T/F by tfMarks, every
+       other question one mark if right. With none, this is exactly the
+       old correct/scored. `correct` stays the raw count of right answers
+       — the history, XP and the weakness profile read it as that. */
+    const detail = a.detail || [];
+    const tf = tfMarks(detail);
+    let marking = null, percent = Math.round((a.correct / (scored || 1)) * 100);
+    if (tf.blocks.length) {
+      const other = detail.filter(d => d && d.kind !== 'TF' && !d.excluded);
+      const marks = other.filter(d => d.isCorrect).length + tf.marks;
+      const maxMarks = other.length + tf.max;
+      percent = Math.round((marks / (maxMarks || 1)) * 100);
+      marking = { marks, maxMarks, tf: tf.blocks.map(({ block, size, right, wrong, blank, mark }) => ({ block, size, right, wrong, blank, mark })) };
+    }
     return {
       paperId: meta.id, paperTitle: a.loaded.paper.topic || meta.title,
       kind: a.kind, studyMode: !!a.studyMode,
@@ -576,9 +634,9 @@ const Quiz = (() => {
       date: new Date().toISOString(),
       durationSec: Math.round((Date.now() - a.startedAt) / 1000),
       timedOut: !!a.timedOut, total: a.total, scored, correct: a.correct,
-      percent: Math.round((a.correct / (scored || 1)) * 100), detail: a.detail
+      percent, detail: a.detail, ...(marking || {})
     };
   }
 
-  return { start, destroy, LETTERS, esc, snapshotQuestion, buildAttempt };
+  return { start, destroy, LETTERS, esc, snapshotQuestion, buildAttempt, tfMarks, tfBlockKey, TF_RULE };
 })();

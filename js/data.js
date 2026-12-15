@@ -412,11 +412,19 @@ const Data = (() => {
        reach the others; appending is belt and braces for the unused
        'ALL'. */
     if (wantTF) {
-      tfBlocks(paper).forEach(block => {
-        tfStatements(block).forEach(st => {
+      tfBlocks(paper).forEach((block, bi) => {
+        const list = tfStatements(block);
+        list.forEach(st => {
           out.push({
             kind: 'TF',
             number: out.length + 1,
+            /* WHICH QUESTION THIS STATEMENT IS PART OF (v148). A T/F
+               question is a lead-in and its five statements, and it is
+               the QUESTION that is marked — right minus wrong, never below
+               nought (Quiz.tfMarks). `number` is untouched: it is still
+               the statement's own place, and half of its key. */
+            block: bi,
+            statements: list.map(x => x.stem),
             lead: block.lead || block.theme || st.lead || '',
             stem: st.stem,
             options: ['True', 'False'],

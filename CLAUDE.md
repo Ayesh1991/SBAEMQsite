@@ -325,6 +325,18 @@ write `{ text, marks }`.
 - **"Check your inbox" never says whether an account exists.**
 - The dashboard half (SMTP, redirect URLs, templates): `docs/AUTH-SETUP.md`.
 
+## Copying out, and T/F marks (v148)
+
+- **What leaves for an outside model is `Ecosystem.questionText`** —
+  never the answer, explanation or hook. A T/F question copies as its
+  lead-in and every statement (`q.statements`, set by `flatten()`).
+- **T/F is marked by the question: right − wrong, floored at 0**, blank
+  0. `Quiz.tfMarks` is the only definition. Do not re-derive it in a
+  reader. An attempt with T/F has `marks`/`maxMarks`/`tf`, and its
+  `percent` is of marks. `correct` stays the raw count.
+- `block`/`statements` on a flattened T/F item are extra fields. They must
+  never feed `number`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in

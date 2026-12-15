@@ -382,6 +382,14 @@ const Ecosystem = (() => {
     if (!q) return '';
     const L = 'ABCDEFGHIJKLMNOPQRST';
     const lines = [];
+    /* A T/F question is its lead-in and every statement under it (v148) —
+       one statement on its own is not the question that was asked. */
+    if (q.kind === 'TF' && Array.isArray(q.statements) && q.statements.length) {
+      if (q.lead) lines.push(String(q.lead).trim());
+      lines.push('Mark each statement True or False.', '');
+      q.statements.forEach((s, i) => lines.push(`${'abcdefghij'[i] || i + 1}. ${String(s || '').trim()}`));
+      return lines.join('\n').trim();
+    }
     if (q.theme) lines.push(String(q.theme).trim());
     if (q.instruction) lines.push(String(q.instruction).trim());
     if (q.stem) lines.push(String(q.stem).trim());

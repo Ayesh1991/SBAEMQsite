@@ -7492,3 +7492,12 @@ body.ad-open { overflow: hidden; }
 .field .ak-row { display: flex; justify-content: space-between; align-items: baseline; }
 .field .ak-row a { text-transform: none; letter-spacing: 0; font-size: 0.82rem; }
 .ak-check span { text-transform: none; letter-spacing: 0; font-size: 0.88rem; color: var(--ink-2); margin: 0; }
+
+/* ---------------- copy question, T/F marks (v148) ---------------- */
+.er-qhead .er-copy { margin-left: auto; }
+.er-copy.is-done, .qedit-actions .is-done { color: var(--teal); border-color: var(--teal); }
+.tf-marks { margin-top: 22px; }
+.tf-marks-table td, .tf-marks-table th { text-align: center; }
+.tf-marks-table td:first-child, .tf-marks-table th:first-child { text-align: left; }
+.tf-marks-table tfoot td { border-top: 1px solid var(--hairline); font-weight: 600; }
+.tf-floored td:last-child { color: var(--gold); }
