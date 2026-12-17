@@ -72,6 +72,15 @@ const feed = await page.evaluate(async (N) => {
   for (let y = 0; y < document.body.scrollHeight; y += 500) {
     window.scrollTo(0, y); await new Promise(r => setTimeout(r, 140));
   }
+  /* Questions fetched near the end lengthen the page AFTER the sweep has
+     measured it, which can leave the last post just below the screen —
+     about one run in ten, on any release. A reader keeps scrolling; so
+     does this, until the page stops growing. */
+  for (let k = 0; k < 6; k++) {
+    const h = document.body.scrollHeight;
+    window.scrollTo(0, h); await new Promise(r => setTimeout(r, 350));
+    if (document.body.scrollHeight === h) break;
+  }
   await new Promise(r => setTimeout(r, 900));
   out.afterScroll = window.__qf;
   out.stillLoading = [...host.querySelectorAll('.tw-q-body')].filter(b => /Loading/.test(b.textContent)).length;

@@ -72,6 +72,9 @@
     { re: /^#\/osce\/cards$/, fn: (u) => OSCE.renderDecks(view, null, u) },
     { re: /^#\/osce\/cards\/([^/]+)$/, fn: (id, u) => OSCE.renderDecks(view, id, u) },
     { re: /^#\/billing$/, fn: (u) => Wallet.renderBilling(view, u) },
+    /* Paying for a course (v149). Not #/billing — that is the prepaid
+       wallet, which is a different thing bought a different way. */
+    { re: /^#\/subscription$/, fn: (u) => Plans.render(view, u, { invalidate: invalidateUser }) },
     { re: /^#\/tools$/, fn: (u) => renderTools(view, u) },
     { re: /^#\/tools\/([a-z0-9]+)$/, fn: (id, u) => renderTools(view, u, id) },
     { re: /^#\/library\/cpd$/, fn: (u) => cpdGate(u) && CPD.renderList(view, u) },
@@ -106,7 +109,7 @@
     /* A console section the router does not list renders the hub instead —
        the section function exists, the hub card points at it, and nothing
        anywhere says why the link goes nowhere. Add the name here too. */
-    { re: /^#\/dev(?:\/(papers|cards|users|blueprint|review|ai|essays|tearoom|cpd|osce|cases|settings|courses|remake|ads))?$/, fn: renderDev }
+    { re: /^#\/dev(?:\/(papers|cards|users|blueprint|review|ai|essays|tearoom|cpd|osce|cases|settings|courses|remake|ads|billing))?$/, fn: renderDev }
   ];
   /* ADMIN BY ROLE, not by address. `isDeveloper` is computed in the
      backend from the profile's role, with the owner's email kept as the
@@ -152,7 +155,10 @@
     /* An email link (confirmation, reset, or an expired one) is read here,
        its tokens taken out of the address bar, and sent to #/auth/link —
        on first load and on a link pasted into an open tab alike. */
-    const hash = takeAuthLink() ? '#/auth/link' : (location.hash || '#/');
+    /* …and so is the address PayHere sends a candidate back to. */
+    const hash = takeAuthLink() ? '#/auth/link'
+      : (typeof Plans !== 'undefined' && Plans.takeReturn()) ? '#/subscription'
+      : (location.hash || '#/');
     const match = routes.find(r => r.re.test(hash));
     if (!match) { location.hash = '#/'; return; }
     const user = await cachedUser();
@@ -2123,6 +2129,14 @@
           </div>
         </div>
 
+        <div class="card pl-profile" data-animate>
+          <h3 class="card-title">⭐ Subscription</h3>
+          <p class="muted">${user.subscribed
+            ? 'You are subscribed. See what renews when, or cancel.'
+            : 'Subscribe to a course for its full bank — paid monthly by card through PayHere, cancel any time.'}</p>
+          <a class="btn btn-primary btn-sm" href="#/subscription" id="pl-prof-link">${user.subscribed ? 'Manage subscription →' : 'See plans →'}</a>
+        </div>
+
         <div class="card wl-profile" data-animate>
           <h3 class="card-title">💳 Billing &amp; balance</h3>
           <p class="muted">AUREUM runs on a prepaid balance in rupees. Top up by uploading a bank slip; every AI call
@@ -3575,7 +3589,11 @@
   //   2. the user's own ACTIVATION (prefs — flipped once in Profile and it
   //      STAYS on; no expiry).
   // Unpaid users (no `paid` flag) don't get these tabs at all.
-  const isPaid = user => devOnly(user) || !!user?.featureFlags?.paid;
+  /* A course subscription counts as paid for the daily limit — somebody
+     paying monthly must never meet "Daily limit reached". The features
+     behind their own flags (simulator, flashcards, CPD) stay granted one
+     account at a time; isPaid is necessary for those, never sufficient. */
+  const isPaid = user => devOnly(user) || !!user?.featureFlags?.paid || !!user?.subscribed;
   const canUse = (user, flag) => devOnly(user) || (isPaid(user) && !!user?.featureFlags?.[flag] && !!user?.prefs?.[flag]);
   const isGranted = (user, flag) => devOnly(user) || !!user?.featureFlags?.[flag];
   /** CPD needs BOTH the developer's grant and the user's own switch. Used by

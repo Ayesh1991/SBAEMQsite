@@ -1359,6 +1359,50 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v149 — Paying for a course, through PayHere (sandbox first)
+
+A candidate can subscribe to a course by card, monthly or yearly, on
+`#/subscription` (linked from Profile). Setup, the sandbox test run and
+going live are in **`docs/PAYMENTS-SETUP.md`**.
+
+- **Redirect checkout, not PayHere's JavaScript.** `/api/pay` signs the
+  amount with the merchant secret and returns a form, and the browser
+  posts it to PayHere's page. No third-party script runs on a page that
+  holds a session token, and the browser never sees the secret.
+- **The notification is the only thing that grants.** PayHere calls
+  `/api/pay?notify=1` server to server. The function checks the
+  signature, the merchant and the amount, files the payment once (a
+  unique `payment_id`), and sets the enrolment to the next charge date
+  plus three days' grace. A late copy of an earlier month never pulls
+  the date back. A chargeback ends access at once. A failed renewal
+  changes nothing, and access runs out at the end of the paid period.
+- **The database enforces it.** Section 42 gives members read-only access
+  to their own `subscriptions` and `payments` and no write at all.
+  `protect_enrolment` lets the service key through (`is_service()`), and
+  nothing else that is not an admin. `tools/db/access-probe.sql` checks
+  this on a real Postgres, and the stub now models the service role the
+  way Supabase does, by the role claim.
+- **Cancelling keeps what was paid for.** When PayHere confirms through
+  its Subscription Manager API, the subscription is cancelled. When it
+  does not (live merchant APIs only answer whitelisted IPs, and a Pages
+  Function has no fixed one), the cancellation is recorded as a request
+  and listed in **Console → Subscriptions** for an admin to finish in the
+  PayHere portal.
+- **A subscriber is "paid"**, with no ads and no 30-a-day limit. This is
+  derived from a live subscription, never written to `profiles.plan`.
+  Features behind their own flags (simulator, flashcards, CPD) are still
+  granted one account at a time.
+- **Prices are on the course** (Console → Courses). The course read
+  falls back to the old columns until section 42 has been run, so
+  deploying before migrating does not lose every course.
+- **The local backend subscribes at once**, so every screen around the
+  gateway can be tested. `t149` drives `functions/api/pay.js` directly
+  against a fake Supabase and PayHere: forged, foreign, wrong-amount,
+  repeated, renewal, late, failed, chargeback, and both cancel paths.
+- Fixed on the way: `schema.sql` stopped at `user_directory` when re-run
+  on any database that had run v146 (`create or replace view` cannot drop
+  a column). It is dropped and re-made now.
+
 ---
 
 ## Not on this list, deliberately
