@@ -929,6 +929,10 @@ const Backend = (() => {
        candidate enrols themselves on TRIAL and cannot make it 'active',
        because the two backends have to behave the same or the rule is
        only as strong as whichever one is asked. */
+    /* Paid-for and not yet run out — a cancelled one still counts until
+       the end of what was paid. The same test the cloud makes. */
+    const subLive = x => (x.status === 'active' || x.status === 'cancelled')
+      && !!x.currentPeriodEnd && new Date(x.currentPeriodEnd) > new Date();
     const seedTracks = () => {
       const t = read('tracks', null);
       if (t && t.length) return t;
@@ -1076,7 +1080,70 @@ const Backend = (() => {
 
     async function myPlan() {
       const e = sessionEmail(); if (!e) return 'free';
+      /* Paying for a course is being on a paid plan — no ads. Derived, not
+         stored: a stored 'paid' would outlive the subscription it came from. */
+      if (subsOf(e).some(subLive)) return 'paid';
       return (read('profile:' + norm(e), {}) || {}).plan || 'free';
+    }
+    /* ---- subscriptions (v149) ----
+       There is no PayHere here. Subscribing succeeds at once, so every
+       screen around it can be driven in a test; the cloud's version goes
+       through /api/pay and the gateway. The RULES are the same: a free or
+       unpriced course cannot be bought, one active subscription per
+       course, and cancelling keeps what was paid for. */
+    const subsKey = e => 'subscriptions:' + norm(e || '');
+    const subsOf = e => (e ? read(subsKey(e), []) : []);
+    async function startSubscription(trackId, customer) {
+      const e = sessionEmail(); if (!e) throw new Error('Please sign in again.');
+      const t = seedTracks().find(x => x.id === trackId);
+      if (!t) throw new Error('No such course.');
+      if (t.isFree) throw new Error('This course is free — there is nothing to pay.');
+      if (!(Number(t.priceLkr) > 0)) throw new Error('This course has no price yet.');
+      const l = subsOf(e);
+      if (l.some(x => x.trackId === trackId && x.status === 'active')) throw new Error('You already have a subscription to this course.');
+      const phone = String(customer?.phone || '').replace(/[^\d+]/g, '');
+      if (!/^\+?\d{9,15}$/.test(phone)) throw new Error('Please give a phone number PayHere can reach.');
+      if (!String(customer?.city || '').trim()) throw new Error('Please give your city.');
+      const period = t.billingPeriod === 'year' ? 'year' : 'month';
+      const end = new Date(); if (period === 'year') end.setFullYear(end.getFullYear() + 1); else end.setMonth(end.getMonth() + 1);
+      end.setDate(end.getDate() + 3);
+      const sub = { id: 'sub-' + Math.random().toString(36).slice(2, 10), trackId, orderId: 'AUR-LOCAL' + Date.now(),
+        mode: 'local', amountLkr: Number(t.priceLkr), period, status: 'active',
+        currentPeriodEnd: end.toISOString(), cancelRequestedAt: null, cancelledAt: null, createdAt: new Date().toISOString() };
+      l.push(sub); write(subsKey(e), l);
+      /* What the payment notification does in the cloud. */
+      const k = enKey(); const en = (await myEnrolments()).slice();
+      const row = en.find(x => x.trackId === trackId);
+      if (row) { row.status = 'active'; row.validUntil = sub.currentPeriodEnd; }
+      else en.push({ trackId, isPrimary: !en.some(x => x.isPrimary), status: 'active', validUntil: sub.currentPeriodEnd });
+      write(k, en);
+      return { simulated: true, subscription: sub };
+    }
+    async function mySubscriptions() { return subsOf(sessionEmail()).slice().reverse(); }
+    async function cancelSubscription(id) {
+      const e = sessionEmail(); const l = subsOf(e); const s = l.find(x => x.id === id);
+      if (!s) throw new Error('No such subscription.');
+      if (s.status !== 'cancelled') {
+        if (s.status !== 'active') throw new Error('Only an active subscription can be cancelled.');
+        s.status = 'cancelled'; s.cancelledAt = new Date().toISOString(); write(subsKey(e), l);
+      }
+      return { status: 'cancelled', until: s.currentPeriodEnd };
+    }
+    async function listSubscriptions() {
+      const me = await currentUser();
+      if (!me || !me.isDeveloper) throw new Error('Only an admin may see subscriptions.');
+      return Object.values(users()).flatMap(u => subsOf(u.email).map(x => Object.assign({}, x,
+        { userId: u.id, name: u.name, email: u.email })))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    }
+    async function markSubscriptionCancelled(id) {
+      const me = await currentUser();
+      if (!me || !me.isDeveloper) throw new Error('Only an admin may change a subscription.');
+      for (const u of Object.values(users())) {
+        const l = subsOf(u.email); const s = l.find(x => x.id === id);
+        if (s) { s.status = 'cancelled'; s.cancelledAt = new Date().toISOString(); write(subsKey(u.email), l); return true; }
+      }
+      throw new Error('No such subscription.');
     }
     async function setPlan(email, plan) {
       const me = await currentUser();
@@ -1716,13 +1783,13 @@ const Backend = (() => {
         isDeveloper: role === 'admin' || norm(u.email) === devEmail,
         isEditor: role === 'editor' || role === 'admin' || norm(u.email) === devEmail,
         featureFlags: u.featureFlags || {}, prefs: u.prefs || {}, avatar: u.avatar || '',
-        status: u.status || 'approved' };
+        status: u.status || 'approved', subscribed: subsOf(u.email).some(subLive) };
     }
 
     return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
-      myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
+      myPlan, setPlan, startSubscription, mySubscriptions, cancelSubscription, listSubscriptions, markSubscriptionCancelled, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
       getAdSettings, saveAdSettings, clearMyImpressionsToday, listForReview, submitReview, recordReviewed, reviewCounts, submitProposal, listMyProposals, listProposals, setProposalStatus, listFlaggedDetails, getDeclinedPapers, declinePaper,
       getEssayPapers, publishEssayPaper, unpublishEssayPaper, saveEssayFeedback, listEssayFeedback, getEssayFeedback, deleteEssayFeedback,
       getCpdVolumes, publishCpdVolume, unpublishCpdVolume, getCpdProgress, saveCpdAnswer, resetCpdSection,
@@ -1911,8 +1978,19 @@ const Backend = (() => {
         notifSeen: prof?.notif_seen || {},
         // the stored, unique reference — what a transfer is addressed to
         userNo: prof?.user_no || '',
-        status: prof?.status || 'approved'
+        status: prof?.status || 'approved',
+        subscribed: await hasLiveSubscription(data.user.id)
       };
+    }
+    /** One row or none, ids only — this runs with every currentUser(). A
+        missing table (section 42 not run yet) is simply "not subscribed". */
+    async function hasLiveSubscription(id) {
+      try {
+        const { data, error } = await sb.from('subscriptions').select('id')
+          .eq('user_id', id).in('status', ['active', 'cancelled'])
+          .gt('current_period_end', new Date().toISOString()).limit(1);
+        return !error && !!(data && data.length);
+      } catch { return false; }
     }
     async function updateProfile(patch) {
       await ensureClient(); const id = await uid(); if (!id) throw new Error('Not signed in.');
@@ -3423,18 +3501,28 @@ const Backend = (() => {
     /* ---- tracks & enrolments ---- */
     async function listTracks() {
       await ensureClient();
-      const { data, error } = await sb.from('tracks')
-        .select('id,name,short,stage,speciality,subjects,sort,is_live,is_free,positions').order('sort');
+      const cols = 'id,name,short,stage,speciality,subjects,sort,is_live,is_free,positions';
+      let { data, error } = await sb.from('tracks').select(cols + ',price_lkr,billing_period').order('sort');
+      /* The price columns arrive with schema section 42. Until it has been
+         run, asking for them fails the whole read — and with it every
+         course in the app — so the fallback asks for what was there before.
+         Prices are the only thing it can lose. */
+      if (error) ({ data, error } = await sb.from('tracks').select(cols).order('sort'));
       if (error) throw new Error(error.message || 'Could not read the courses.');
       return (data || []).map(r => ({ id: r.id, name: r.name, short: r.short, stage: r.stage,
         speciality: r.speciality, subjects: r.subjects || [], sort: r.sort || 0,
-        isLive: !!r.is_live, isFree: !!r.is_free, positions: r.positions || [] }));
+        isLive: !!r.is_live, isFree: !!r.is_free, positions: r.positions || [],
+        priceLkr: r.price_lkr == null ? null : Number(r.price_lkr), billingPeriod: r.billing_period || 'month' }));
     }
     async function saveTrack(t) {
       await ensureClient();
       const row = { id: t.id, name: t.name, short: t.short, stage: t.stage,
         speciality: t.speciality || null, subjects: t.subjects || [], sort: t.sort || 0,
         is_live: !!t.isLive, is_free: !!t.isFree, positions: t.positions || [] };
+      /* Only when given, so a course saved from a screen that knows nothing
+         of prices does not wipe one — and so saving works before section 42. */
+      if (t.priceLkr !== undefined) row.price_lkr = t.priceLkr == null || t.priceLkr === '' ? null : Number(t.priceLkr);
+      if (t.billingPeriod !== undefined) row.billing_period = t.billingPeriod === 'year' ? 'year' : 'month';
       const { error } = await sb.from('tracks').upsert(row);
       if (error) throw new Error(error.message || 'Could not save the course.');
       return t;
@@ -3550,8 +3638,78 @@ const Backend = (() => {
 
     async function myPlan() {
       await ensureClient(); const id = await uid(); if (!id) return 'free';
+      /* Paying for a course is being on a paid plan. Derived from the
+         subscription rather than written to profiles.plan by the payment
+         notification — a stored 'paid' would outlive the subscription. */
+      if (await hasLiveSubscription(id)) return 'paid';
       const { data } = await sb.from('profiles').select('plan').eq('id', id).maybeSingle();
       return (data && data.plan) || 'free';
+    }
+    /* ---- subscriptions (v149) ----
+       Starting and cancelling go through /api/pay, which holds the merchant
+       secret and writes with the service key. The browser only ever READS
+       a subscription — schema section 42 gives it no way to write one. */
+    async function payCall(body) {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Please sign in again.');
+      let res;
+      try {
+        res = await fetch('/api/pay', { method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify(body) });
+      } catch { throw new Error('Could not reach the payment service. Check your connection.'); }
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'The payment service refused (' + res.status + ').');
+      return j;
+    }
+    /** Returns { action, fields } — the form the page posts to PayHere. */
+    async function startSubscription(trackId, customer) {
+      await ensureClient();
+      return payCall({ action: 'start', trackId, customer });
+    }
+    const subRow = r => ({ id: r.id, trackId: r.track_id, orderId: r.order_id, mode: r.mode,
+      amountLkr: Number(r.amount_lkr), period: r.period, status: r.status,
+      currentPeriodEnd: r.current_period_end, cancelRequestedAt: r.cancel_requested_at,
+      cancelledAt: r.cancelled_at, createdAt: r.created_at, userId: r.user_id,
+      gatewaySubscriptionId: r.gateway_subscription_id || null });
+    async function mySubscriptions() {
+      await ensureClient(); const id = await uid(); if (!id) return [];
+      const { data, error } = await sb.from('subscriptions').select('*')
+        .eq('user_id', id).order('created_at', { ascending: false });
+      if (error) return [];
+      return (data || []).map(subRow);
+    }
+    async function cancelSubscription(id) {
+      await ensureClient();
+      return payCall({ action: 'cancel', id });
+    }
+    async function listSubscriptions() {
+      await ensureClient();
+      const { data, error } = await sb.from('subscriptions').select('*')
+        .order('created_at', { ascending: false }).limit(500);
+      if (error) throw new Error(error.message || 'Could not read subscriptions.');
+      const rows = (data || []).map(subRow);
+      const ids = [...new Set(rows.map(r => r.userId))];
+      const who = {};
+      if (ids.length) {
+        /* An admin's read, under "profiles dev read" — the one path to an
+           email (v146) — and only for the people in this list. The email is
+           what PayHere's portal is searched by when a cancel is finished
+           by hand; the number is what the rest of the app calls a member. */
+        const { data: ps } = await sb.from('profiles').select('id,user_no,name,email').in('id', ids);
+        (ps || []).forEach(p => { who[p.id] = p; });
+      }
+      return rows.map(r => Object.assign(r, { name: who[r.userId]?.name || '', email: who[r.userId]?.email || '',
+        userNo: who[r.userId]?.user_no || '' }));
+    }
+    /** After cancelling by hand in the PayHere portal: record it here. */
+    async function markSubscriptionCancelled(id) {
+      await ensureClient();
+      const now = new Date().toISOString();
+      const { error } = await sb.from('subscriptions')
+        .update({ status: 'cancelled', cancelled_at: now, updated_at: now }).eq('id', id);
+      if (error) throw new Error(error.message || 'Could not record the cancellation.');
+      return true;
     }
     async function setPlan(userId, plan) {
       await ensureClient();
@@ -3925,7 +4083,7 @@ const Backend = (() => {
     return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
       listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
-      myPlan, setPlan, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
+      myPlan, setPlan, startSubscription, mySubscriptions, cancelSubscription, listSubscriptions, markSubscriptionCancelled, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
       getAdSettings, saveAdSettings, clearMyImpressionsToday, listForReview, submitReview, recordReviewed, reviewCounts, submitProposal, listMyProposals, listProposals, setProposalStatus, listFlaggedDetails, getDeclinedPapers, declinePaper,
       getEssayPapers, publishEssayPaper, unpublishEssayPaper, saveEssayFeedback, listEssayFeedback, getEssayFeedback, deleteEssayFeedback,
       getCpdVolumes, publishCpdVolume, unpublishCpdVolume, getCpdProgress, saveCpdAnswer, resetCpdSection,

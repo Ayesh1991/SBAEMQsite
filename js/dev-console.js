@@ -49,6 +49,7 @@ const DevConsole = (() => {
     if (section === 'courses') return renderCoursesSection(view);
     if (section === 'remake') return renderRemakeSection(view);
     if (section === 'ads') return renderAdsSection(view);
+    if (section === 'billing') return renderBillingSection(view);
     return renderHub(view);
   }
 
@@ -157,6 +158,12 @@ const DevConsole = (() => {
             <h3>Sponsors</h3>
             <p>The five-second message before the app opens: campaigns, the approval each one needs before it can run, and the monthly figure a drug company is handed.</p>
             <span class="dev-hub-count" id="hub-ads">…</span>
+          </a>
+          <a class="dev-hub-card" href="#/dev/billing" style="--hub-accent:linear-gradient(135deg,#34d399,#f4c95d)">
+            <span class="dev-hub-ico">⭐</span>
+            <h3>Subscriptions</h3>
+            <p>Who is paying for which course through PayHere, what renews when, and the cancellations PayHere did not confirm — which wait here for you to finish in its portal.</p>
+            <span class="dev-hub-count" id="hub-billing">→</span>
           </a>
           <a class="dev-hub-card" href="#/dev/cpd" style="--hub-accent:linear-gradient(135deg,#5eead4,#818cf8)">
             <span class="dev-hub-ico">📖</span>
@@ -5619,7 +5626,7 @@ const DevConsole = (() => {
   function courseForm(t) {
     const { esc } = ctx;
     const v = t || { id: '', name: '', short: '', stage: 'pg-exit', speciality: '',
-      subjects: [], sort: 10, isLive: false, isFree: false, positions: [] };
+      subjects: [], sort: 10, isLive: false, isFree: false, positions: [], priceLkr: null, billingPeriod: 'month' };
     return `
       <div class="co-form">
         <label class="field"><span>Short code</span>
@@ -5664,6 +5671,17 @@ const DevConsole = (() => {
             <label class="dev-flag"><input type="checkbox" data-cf="isFree" ${v.isFree ? 'checked' : ''}><span></span></label>
           </label>
         </div>
+        <div class="co-price">
+          <label class="field"><span>Price in rupees — what a subscription costs</span>
+            <input type="number" class="sel" data-cf="priceLkr" min="1" step="1" value="${v.priceLkr == null ? '' : esc(v.priceLkr)}" placeholder="2500">
+            <span class="tiny muted">Blank means it cannot be bought. A free course is never charged for, whatever is here.
+              A new price applies to new subscriptions; PayHere keeps charging existing ones what they agreed to.</span></label>
+          <label class="field"><span>Charged every</span>
+            <select class="sel" data-cf="billingPeriod">
+              <option value="month"${v.billingPeriod !== 'year' ? ' selected' : ''}>month</option>
+              <option value="year"${v.billingPeriod === 'year' ? ' selected' : ''}>year</option>
+            </select></label>
+        </div>
         <button class="btn btn-gold" data-cf-save>${t ? 'Save changes' : 'Create course'}</button>
         <p class="dev-row-msg" data-cf-msg></p>
       </div>`;
@@ -5683,8 +5701,14 @@ const DevConsole = (() => {
         positions: g('positions').value.split('\n').map(s => s.trim()).filter(Boolean),
         sort: Number(g('sort').value) || 0,
         isLive: g('isLive').checked,
-        isFree: g('isFree').checked
+        isFree: g('isFree').checked,
+        priceLkr: g('priceLkr').value.trim() === '' ? null : Number(g('priceLkr').value),
+        billingPeriod: g('billingPeriod').value === 'year' ? 'year' : 'month'
       };
+      if (t.priceLkr != null && !(t.priceLkr > 0)) {
+        msg.textContent = 'A price has to be more than nothing — or leave it blank.';
+        msg.className = 'dev-row-msg bad'; return;
+      }
       /* A course with no id, name or short name is three blank chips and a
          bank nobody can identify. Refuse it here rather than storing it. */
       if (!t.id || !t.name || !t.short) {
@@ -5735,7 +5759,7 @@ const DevConsole = (() => {
           <summary>
             <span class="card-title">${esc(t.short)}
               <span class="co-pill ${t.isLive ? 'is-live' : ''}">${t.isLive ? 'Open' : 'Being built'}</span>
-              ${t.isFree ? `<span class="co-pill">Free</span>` : `<span class="co-pill is-paid">Paid</span>`}</span>
+              ${t.isFree ? `<span class="co-pill">Free</span>` : `<span class="co-pill is-paid">Paid${t.priceLkr ? ' · LKR ' + esc(Number(t.priceLkr).toLocaleString('en-LK')) + '/' + (t.billingPeriod === 'year' ? 'yr' : 'mo') : ' · no price'}</span>`}</span>
             <span class="dc-caret">▸</span>
           </summary>
           <p class="muted">${esc(t.name)} · <code>${esc(t.id)}</code>
@@ -5749,6 +5773,84 @@ const DevConsole = (() => {
       slot.innerHTML = courseForm(t);
       wireCourseForm(view, slot, t);
     });
+  }
+
+  /* ================= SUBSCRIPTIONS (v149) =================
+     Read-only, apart from one thing: recording a cancellation an admin made
+     by hand in the PayHere portal. Live merchant APIs answer only IPs
+     PayHere has whitelisted, and a Pages Function has none — so a
+     candidate's "Cancel" can end up as a REQUEST, and this is where it
+     waits. Until it is done in the portal, PayHere keeps charging. */
+  async function renderBillingSection(view) {
+    const { esc } = ctx;
+    view.innerHTML = `
+      <section class="page">
+        <header data-animate>
+          ${backLink}
+          <p class="kicker">DEVELOPER · SUBSCRIPTIONS</p>
+          <h1 class="page-title">Who is paying for what</h1>
+          <p class="muted">Course subscriptions taken through PayHere. Prices are set on each course in
+            <a href="#/dev/courses">Courses</a>. Setting up the merchant account and testing on the sandbox:
+            <code>docs/PAYMENTS-SETUP.md</code>.</p>
+        </header>
+        <div id="bl-body" data-animate><p class="muted">Loading…</p></div>
+      </section>`;
+    ctx.FX.viewIn(view);
+    await paintBilling(view);
+  }
+
+  async function paintBilling(view) {
+    const { esc } = ctx;
+    const host = view.querySelector('#bl-body');
+    let rows = [];
+    try { await Course.load(); rows = await ctx.Backend.listSubscriptions(); }
+    catch (e) { host.innerHTML = `<div class="card"><p class="bad">${esc(e.message || e)}</p>
+      <p class="muted tiny">If this says the table does not exist, run <code>supabase/schema.sql</code> (section 42).</p></div>`; return; }
+    const day = iso => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+    const live = r => (r.status === 'active' || r.status === 'cancelled') && r.currentPeriodEnd && new Date(r.currentPeriodEnd) > new Date();
+    const asks = rows.filter(r => r.status === 'active' && r.cancelRequestedAt);
+    const paying = rows.filter(r => r.status === 'active');
+    const monthly = paying.reduce((n, r) => n + (r.period === 'year' ? r.amountLkr / 12 : r.amountLkr), 0);
+    const course = id => Course.byId(id)?.short || id;
+    host.innerHTML = `
+      <div class="bl-stats">
+        <div class="card bl-stat"><strong>${paying.length}</strong><span class="muted tiny">renewing</span></div>
+        <div class="card bl-stat"><strong>${rows.filter(live).length}</strong><span class="muted tiny">with access now</span></div>
+        <div class="card bl-stat"><strong>LKR ${Math.round(monthly).toLocaleString('en-LK')}</strong><span class="muted tiny">a month, renewing</span></div>
+        <div class="card bl-stat ${asks.length ? 'is-warn' : ''}"><strong>${asks.length}</strong><span class="muted tiny">cancellations to finish</span></div>
+      </div>
+      ${asks.length ? `<div class="card bl-asks">
+        <h3 class="card-title">Cancellations to finish in PayHere</h3>
+        <p class="muted tiny">PayHere did not confirm these. Cancel each in the PayHere portal
+          (Payments → Subscriptions, search the order id), then record it here. Until then it keeps charging.</p>
+        ${asks.map(r => `<div class="bl-row" data-bl="${esc(r.id)}">
+          <span><strong>${esc(r.name || r.email || r.userId)}</strong> · ${esc(course(r.trackId))}
+            · <code>${esc(r.orderId)}</code>${r.gatewaySubscriptionId ? ` · PayHere <code>${esc(r.gatewaySubscriptionId)}</code>` : ''}
+            <span class="muted tiny">asked ${day(r.cancelRequestedAt)}</span></span>
+          <button class="btn btn-gold btn-sm" data-bl-done="${esc(r.id)}">Cancelled in PayHere ✓</button>
+        </div>`).join('')}
+      </div>` : ''}
+      <div class="card">
+        <h3 class="card-title">Every subscription</h3>
+        ${rows.length ? `<div class="table-wrap"><table class="table bl-table">
+          <thead><tr><th>Member</th><th>Course</th><th>Amount</th><th>Status</th><th>Access to</th><th>Order</th><th>Started</th></tr></thead>
+          <tbody>${rows.map(r => `<tr>
+            <td>${esc(r.name || '')}<br><span class="muted tiny">${esc(r.email || '')}</span></td>
+            <td>${esc(course(r.trackId))}</td>
+            <td>LKR ${esc(Number(r.amountLkr).toLocaleString('en-LK'))}/${r.period === 'year' ? 'yr' : 'mo'}</td>
+            <td>${esc(r.status)}${r.cancelRequestedAt && r.status === 'active' ? ' · cancel asked' : ''}${r.mode === 'sandbox' ? ' <span class="co-pill">TEST</span>' : ''}</td>
+            <td>${day(r.currentPeriodEnd)}</td>
+            <td><code class="tiny">${esc(r.orderId)}</code></td>
+            <td>${day(r.createdAt)}</td>
+          </tr>`).join('')}</tbody></table></div>`
+          : '<p class="muted">Nobody has subscribed yet.</p>'}
+      </div>`;
+    host.querySelectorAll('[data-bl-done]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Record this as cancelled? Do this only once it is cancelled in the PayHere portal.')) return;
+      b.disabled = true;
+      try { await ctx.Backend.markSubscriptionCancelled(b.dataset.blDone); await paintBilling(view); }
+      catch (e) { b.disabled = false; alert(e.message || String(e)); }
+    }));
   }
 
   async function renderCpdSection(view) {

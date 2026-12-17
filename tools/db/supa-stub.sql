@@ -15,8 +15,12 @@ create table auth.users (id uuid primary key default gen_random_uuid(), email te
 -- whoever "is signed in" for the current test step
 create table auth._who (id uuid, email text);
 create or replace function auth.uid() returns uuid language sql stable as $$ select id from auth._who limit 1 $$;
+-- A service-key request is told apart the way Supabase does it: by the
+-- role claim in its signed token, which PostgREST puts in this setting.
+-- `set request.jwt.claims = '{"role":"service_role"}'` plays the server.
 create or replace function auth.role() returns text language sql stable as $$
-  select case when exists (select 1 from auth._who) then 'authenticated' else 'anon' end $$;
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+                  case when exists (select 1 from auth._who) then 'authenticated' else 'anon' end) $$;
 create or replace function auth.jwt() returns jsonb language sql stable as $$
   select coalesce((select jsonb_build_object('email', email) from auth._who limit 1), '{}'::jsonb) $$;
 create table storage.buckets (id text primary key, name text, public boolean default false,
