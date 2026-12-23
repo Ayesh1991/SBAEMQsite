@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 57 `<script>` tags in a
+exactly as they are committed; `index.html` loads 58 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -337,6 +337,29 @@ write `{ text, marks }`.
 - `block`/`statements` on a flattened T/F item are extra fields. They must
   never feed `number`.
 
+## Paying for a course (v149)
+
+- **Only PayHere's signed notification grants a paid course.**
+  `functions/api/pay.js?notify=1` checks `md5sig`, merchant and amount,
+  then writes with the service key. The return page claims nothing. Never
+  grant from the browser, from `return_url`, or from an unsigned field.
+- **Members never write `subscriptions` or `payments`** (section 42). The
+  server's grant passes `protect_enrolment` through `is_service()` (the
+  signed role claim). Never widen that to `protect_feature_flags`.
+- **The merchant secret stays on the server.** The browser gets a signed
+  form. The checkout is a form POST to PayHere's page, never `payhere.js`
+  in ours. `Plans` refuses to post to anything but PayHere.
+- **Don't store card fields** (`card_no`, `card_holder_name`,
+  `card_expiry`). They are dropped before `raw` is written.
+- **"Paid" is derived** from a live subscription (`subscribed`,
+  `myPlan()`), never written to `profiles.plan`.
+- **A cancel PayHere did not confirm is a request**, not a cancellation.
+  It waits in `#/dev/billing`, because live merchant APIs need a
+  whitelisted IP, which Pages lacks. Access always runs to the paid end.
+- `md5()` in pay.js is hand-written, because WebCrypto has no MD5. t149
+  checks it against Node's. Don't touch it without that.
+- Setup and sandbox testing: `docs/PAYMENTS-SETUP.md`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -352,7 +375,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 46 files, summarised
+npm test                                       # all 49 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -404,6 +427,7 @@ and must never appear in the repo.
 | Course scoping | `js/course.js` |
 | Sign-in helpers (password rule, errors, links) | `js/auth-kit.js` |
 | Sponsored pre-roll | `js/ads.js` |
+| Course subscriptions (page / server) | `js/plans.js` / `functions/api/pay.js` |
 | A group's page (wall/chat/files/papers) | `js/group.js` |
 | Schema, RLS, migrations | `supabase/schema.sql` |
 

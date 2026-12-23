@@ -1402,7 +1402,12 @@ create unique index if not exists profiles_user_no_key on public.profiles (user_
 
 /* Anyone signed in may look up the NUMBER and NAME of another user — that
    is what makes "send 500 to 10042" possible to confirm before sending.
-   Nothing else about the row is exposed. */
+   Nothing else about the row is exposed.
+   DROPPED first: section 41 redefines this view with one more column, and
+   `create or replace view` may add columns but never remove them — so on
+   any database that has run section 41, re-running this file stopped
+   here with "cannot drop columns from view". Section 41 puts it back. */
+drop view if exists public.user_directory;
 create or replace view public.user_directory as
   select id, user_no, name from public.profiles where user_no is not null;
 grant select on public.user_directory to authenticated;
@@ -2642,3 +2647,114 @@ end $$;
 drop policy if exists "own profile insert" on public.profiles;
 create policy "own profile insert" on public.profiles for insert
   with check (auth.uid() = id and role = 'student' and status = 'pending' and plan = 'free');
+
+-- ============================================================
+-- 42) PAYING FOR A COURSE (v149)
+--
+-- A subscription is bought through PayHere. The order of trust:
+--
+--   * The BROWSER asks to start. It never sees the merchant secret, and
+--     it never writes a subscription, a payment or an entitlement — it has
+--     no policy to do so. Everything below is written by the server
+--     (functions/api/pay.js) with the service key.
+--   * PAYHERE says a payment happened, signed with the merchant secret.
+--     The server checks the signature and the amount, then grants the
+--     enrolment. That notification is the only thing that grants.
+--   * The return page the candidate lands on after paying says NOTHING
+--     about whether they paid. It only shows what the database now holds.
+--
+-- The price is on the course, because the course is what is bought.
+-- ============================================================
+
+alter table public.tracks add column if not exists price_lkr numeric(10,2);
+alter table public.tracks add column if not exists billing_period text not null default 'month';
+alter table public.tracks drop constraint if exists tracks_billing_period_check;
+alter table public.tracks add constraint tracks_billing_period_check
+  check (billing_period in ('month', 'year'));
+alter table public.tracks drop constraint if exists tracks_price_positive;
+alter table public.tracks add constraint tracks_price_positive
+  check (price_lkr is null or price_lkr > 0);
+
+-- THE SERVER, and only the server. A request made with the service key
+-- carries role 'service_role' in its signed token; a candidate's token
+-- cannot say that. Used for ONE thing: letting the payment notification
+-- grant an enrolment past protect_enrolment, which otherwise reverts any
+-- status change not made by an admin — and the server is not an admin,
+-- it has no auth.uid() at all.
+create or replace function public.is_service() returns boolean
+  language sql stable set search_path = public as $$
+  select coalesce(auth.role(), '') = 'service_role';
+$$;
+
+create or replace function public.protect_enrolment()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not (public.is_admin() or public.is_service()) then
+    if new.status is distinct from old.status then new.status := old.status; end if;
+    if new.valid_until is distinct from old.valid_until then new.valid_until := old.valid_until; end if;
+  end if;
+  return new;
+end $$;
+
+create table if not exists public.subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  track_id    text not null references public.tracks(id) on delete restrict,
+  order_id    text not null unique,            -- ours: 'AUR-…', sent to PayHere
+  gateway     text not null default 'payhere',
+  mode        text not null default 'sandbox', -- which PayHere took the money
+  amount_lkr  numeric(10,2) not null,
+  period      text not null default 'month',
+  status      text not null default 'pending',
+  gateway_subscription_id text,                -- PayHere's, once it has one
+  current_period_end timestamptz,              -- what the enrolment was granted to
+  cancel_requested_at timestamptz,             -- asked, and the gateway did not confirm
+  cancelled_at timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+alter table public.subscriptions drop constraint if exists subscriptions_status_check;
+alter table public.subscriptions add constraint subscriptions_status_check
+  check (status in ('pending', 'active', 'cancelled', 'failed', 'lapsed', 'completed'));
+alter table public.subscriptions drop constraint if exists subscriptions_mode_check;
+alter table public.subscriptions add constraint subscriptions_mode_check
+  check (mode in ('sandbox', 'live'));
+alter table public.subscriptions drop constraint if exists subscriptions_period_check;
+alter table public.subscriptions add constraint subscriptions_period_check
+  check (period in ('month', 'year'));
+create index if not exists subscriptions_user_idx on public.subscriptions (user_id);
+create index if not exists subscriptions_gateway_idx on public.subscriptions (gateway_subscription_id);
+
+create table if not exists public.payments (
+  id              uuid primary key default gen_random_uuid(),
+  subscription_id uuid references public.subscriptions(id) on delete set null,
+  user_id         uuid references auth.users(id) on delete set null,
+  order_id        text not null,
+  payment_id      text not null unique,        -- PayHere's; a re-sent notification is the same row
+  amount          numeric(10,2),
+  currency        text,
+  status_code     int,
+  message_type    text,
+  method          text,
+  raw             jsonb not null default '{}', -- what PayHere sent, card fields removed
+  created_at      timestamptz not null default now()
+);
+create index if not exists payments_user_idx on public.payments (user_id);
+
+-- READ: your own, or an admin. WRITE: nobody through the API — there is
+-- no insert, update or delete policy for a member, so RLS refuses them.
+-- An admin may update a subscription, which is how a cancellation made
+-- by hand in the PayHere portal is recorded here.
+alter table public.subscriptions enable row level security;
+alter table public.payments enable row level security;
+drop policy if exists "subscriptions own read"     on public.subscriptions;
+drop policy if exists "subscriptions admin read"   on public.subscriptions;
+drop policy if exists "subscriptions admin update" on public.subscriptions;
+drop policy if exists "payments own read"          on public.payments;
+drop policy if exists "payments admin read"        on public.payments;
+create policy "subscriptions own read" on public.subscriptions for select using (auth.uid() = user_id);
+create policy "subscriptions admin read" on public.subscriptions for select using (public.is_admin());
+create policy "subscriptions admin update" on public.subscriptions for update
+  using (public.is_admin()) with check (public.is_admin());
+create policy "payments own read" on public.payments for select using (auth.uid() = user_id);
+create policy "payments admin read" on public.payments for select using (public.is_admin());

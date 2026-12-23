@@ -74,6 +74,72 @@ select count(*) = 0 as ok from public.profiles where id <> auth.uid() \gset
 reset role;
 delete from auth._who;
 
+-- ---------- paying for a course (v149) ----------
+insert into public.tracks (id, name, short, stage, is_live, is_free, price_lkr, billing_period)
+  values ('paid-test', 'A paid course', 'Paid', 'pg-exit', true, false, 2500, 'month')
+  on conflict (id) do update set is_free = false, is_live = true, price_lkr = 2500;
+insert into public.papers (id, meta, tracks, review_status)
+  values ('p-paid', '{"title":"Paid paper","sba":10}', '{paid-test}', 'published')
+  on conflict (id) do update set review_status = 'published';
+
+insert into auth._who values ('aaaaaaaa-0000-0000-0000-00000000000a', 'alice@example.com');
+set role authenticated;
+insert into public.enrolments (user_id, track_id, status) values (auth.uid(), 'paid-test', 'trial');
+update public.enrolments set status = 'active', valid_until = now() + interval '1 year'
+  where user_id = auth.uid() and track_id = 'paid-test';
+select count(*) = 0 as ok from public.papers where id = 'p-paid' \gset
+\if :ok \echo '  ✓ a member cannot make their own paid enrolment active' \else \echo '  ✗ a member granted themselves a paid course' \set failed 1 \endif
+\set ON_ERROR_STOP off
+insert into public.subscriptions (user_id, track_id, order_id, amount_lkr, status)
+  values (auth.uid(), 'paid-test', 'AUR-forged', 1, 'active');
+insert into public.payments (user_id, order_id, payment_id, amount, status_code)
+  values (auth.uid(), 'AUR-forged', 'pay-forged', 1, 2);
+reset role;
+select (select count(*) from public.subscriptions where order_id = 'AUR-forged') = 0
+   and (select count(*) from public.payments where payment_id = 'pay-forged') = 0 as ok \gset
+\if :ok \echo '  ✓ a member cannot write a subscription or a payment' \else \echo '  ✗ a member wrote their own subscription or payment' \set failed 1 \endif
+delete from auth._who;
+
+-- The server, as the payment notification runs it: the service key.
+set request.jwt.claims = '{"role":"service_role"}';
+set role service_role;
+insert into public.subscriptions (user_id, track_id, order_id, amount_lkr, status, current_period_end)
+  values ('aaaaaaaa-0000-0000-0000-00000000000a', 'paid-test', 'AUR-real', 2500, 'active', now() + interval '33 days');
+insert into public.enrolments (user_id, track_id, status, valid_until)
+  values ('aaaaaaaa-0000-0000-0000-00000000000a', 'paid-test', 'active', now() + interval '33 days')
+  on conflict (user_id, track_id) do update set status = excluded.status, valid_until = excluded.valid_until;
+reset role;
+reset request.jwt.claims;
+select status = 'active' and valid_until > now() as ok from public.enrolments
+  where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and track_id = 'paid-test' \gset
+\if :ok \echo '  ✓ the payment notification can grant a paid course' \else \echo '  ✗ protect_enrolment reverted the server''s grant' \set failed 1 \endif
+
+insert into auth._who values ('aaaaaaaa-0000-0000-0000-00000000000a', 'alice@example.com');
+set role authenticated;
+select count(*) = 1 as ok from public.papers where id = 'p-paid' \gset
+\if :ok \echo '  ✓ a paying member reads the paid course' \else \echo '  ✗ a paying member cannot read what they paid for' \set failed 1 \endif
+select count(*) = 1 as ok from public.subscriptions \gset
+\if :ok \echo '  ✓ a member reads their own subscription' \else \echo '  ✗ a member cannot read their own subscription' \set failed 1 \endif
+update public.subscriptions set status = 'active', current_period_end = now() + interval '10 years';
+select current_period_end < now() + interval '1 year' as ok from public.subscriptions where order_id = 'AUR-real' \gset
+\if :ok \echo '  ✓ a member cannot extend their own subscription' \else \echo '  ✗ a member extended their own subscription' \set failed 1 \endif
+reset role;
+delete from auth._who;
+
+insert into auth._who values ('bbbbbbbb-0000-0000-0000-00000000000b', 'pat@example.com');
+set role authenticated;
+select count(*) = 0 as ok from public.subscriptions \gset
+\if :ok \echo '  ✓ a member reads nobody else''s subscription' \else \echo '  ✗ a member reads other members'' subscriptions' \set failed 1 \endif
+reset role;
+delete from auth._who;
+
+insert into auth._who values ('cccccccc-0000-0000-0000-00000000000c', 'ayeshmantha@gmail.com');
+set role authenticated;
+select count(*) >= 1 as ok from public.subscriptions \gset
+\if :ok \echo '  ✓ an admin reads every subscription' \else \echo '  ✗ an admin cannot read subscriptions' \set failed 1 \endif
+reset role;
+delete from auth._who;
+
 -- ---------- the result ----------
 \if :failed
   \echo ''
