@@ -23,20 +23,28 @@ claims nothing; it reads the database and waits for that notification.
 ## 1. A PayHere sandbox account
 
 1. Sign up at **https://sandbox.payhere.lk** (separate from a live account).
-2. **Settings → Domains & Credentials → Add Domain/App.** Add the
-   address the app is tested on. For Cloudflare previews use the
-   **branch alias**, which stays the same for every push:
-   `claude-mrcog-sba-emq-platform-a23hqb.<your-pages-project>.pages.dev`.
-   Don't use the per-deployment `abc123.<project>.pages.dev` address.
+2. **Integrations** (left-hand menu) **→ Add Domain/App.** Enter the
+   address the app is tested on, host only (no `https://`). For a
+   Cloudflare preview use the **branch alias**, which stays the same for
+   every push. Copy it from Cloudflare → Pages → your project →
+   Deployments: it is the address under the branch name, not a
+   per-deployment `abc123.<project>.pages.dev` one. Cloudflare may
+   shorten a long branch name, so copy it rather than typing it.
    Approval can take up to a day.
-3. Once it is approved, copy two things:
-   - the **Merchant ID** (top of the page);
+3. Once it is approved, copy two things from **Integrations**:
+   - the **Merchant ID**;
    - the **Merchant Secret** shown against that domain. *It is per
      domain:* a checkout from any other address is refused as an
      unauthorised payment request.
-4. For cancelling from the app (optional): **Settings → API Keys → Create
-   API Key**, with the *Subscription Management* permission. Copy the
-   **App ID** and **App Secret**.
+4. For cancelling from the app (optional): **Settings → API Keys →
+   Create API Key**. Give it a name, the same domain under *Allowed
+   domains*, and tick the **Subscription Management** permission. Copy
+   the **App ID** and **App Secret** it shows.
+
+**While on the sandbox, test with a course that is not Open.** Only an
+admin can buy one of those. The sandbox test cards are public, so with
+sandbox credentials anyone who subscribes to an *open* paid course with
+one gets the course for nothing.
 
 ## 2. Cloudflare
 
@@ -115,7 +123,7 @@ address.
 ## 6. Going live
 
 1. Get the **live** merchant account approved by PayHere (business
-   documents). Add the production domain under Domains & Credentials, and
+   documents). Add the production domain under Integrations, and
    ask PayHere to enable **recurring payments**; it is not on by default.
 2. Set the Production variables with live values and `PAYHERE_MODE=live`.
 3. **Cancelling through the API on live.** PayHere's live merchant APIs
