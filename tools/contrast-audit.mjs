@@ -13,8 +13,8 @@
      node tools/contrast-audit.mjs dark            # any theme
      node tools/contrast-audit.mjs light --json    # machine-readable
 
-   Used by t150 to hold the light theme to AA; run it by hand after any
-   colour change. It measures colour only — it cannot see text drawn in
+   Used by t150 (light) and t151 (dark, night) to hold every theme to AA;
+   run it by hand after any colour change. It measures colour only — it cannot see text drawn in
    an image or a canvas, and it treats a translucent background over a
    picture as if the picture were the page background. */
 import { launch } from './tests/browser.mjs';

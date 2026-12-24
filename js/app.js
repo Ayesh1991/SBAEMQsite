@@ -1552,7 +1552,7 @@
     }).join('');
 
     return `
-      <article class="chapter" data-cat="${cat.id}" style="--chapter-glow:${m.glow}">
+      <article class="chapter" data-cat="${cat.id}" style="--chapter-glow:${m.glow};--chapter-wash:${m.glow.replace(/[\d.]+\)$/, '0.2)')}">
         <header class="chapter-head">
           <span class="chapter-medallion" style="background:${m.grad}">${m.letter}</span>
           <div class="chapter-heading">

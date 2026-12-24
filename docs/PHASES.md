@@ -1359,6 +1359,25 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v151 — Dark and night, held to AA the same way
+
+The audit on the other two themes found 31 failures in dark and 67 in night:
+
+- **`--ink-3` was set against the page, then used on cards.** `#7c8099` is
+  5:1 on the dark page but 3.8:1 on a tinted card. Night's `#5a6079` was
+  3.1:1 even on the page. Dark's `--ink-3` is now `#9095ad`. Night's
+  `--ink-2`/`--ink-3` are now `#9aa0b9`/`#858ba4`. Each clears 4.5:1 on
+  the lightest surface its theme draws it on. The order ink > ink-2 >
+  ink-3 holds, and night is still the dimmest theme.
+- **Dimming with opacity** failed on black too, so v150's light-only fix
+  now applies in every theme.
+- **The library's chapter cards** washed the heading's corner in the
+  chapter colour at 35%. The wash is now 20% (`--chapter-wash`). The 4px
+  edge stripe keeps the full colour.
+
+All three themes now pass the audit with zero failures, at desktop and
+phone width. t151 holds dark and night to it; t150 still holds light.
+
 ## v150 — The light theme, readable everywhere (WCAG AA by measurement)
 
 Most people use apps with dark text on a white page, so light has to be
@@ -1382,9 +1401,8 @@ of text below WCAG AA** (4.5:1 for body text, 3:1 for large).
 `tools/contrast-audit.mjs` measures every visible piece of text against
 what is really behind it (composited backgrounds, the worst stop of any
 gradient, gradient-clipped text). **t150 fails the build if light drops
-below AA**, at desktop and phone width. The dark and night themes have
-smaller shortfalls of their own (mostly `--ink-3` on tinted cards) —
-left for a later release, and not asserted yet.
+below AA**, at desktop and phone width. The dark and night themes had
+smaller shortfalls of their own, fixed in v151.
 
 ## v149 — Paying for a course, through PayHere (sandbox first)
 

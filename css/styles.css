@@ -742,7 +742,7 @@ details[open] > summary .tw-caret { transform: rotate(90deg); }
 .chapter {
   position: relative; margin-top: 20px; padding: clamp(18px, 3vw, 26px);
   background:
-    radial-gradient(600px 180px at 0% 0%, var(--chapter-glow), transparent 70%),
+    radial-gradient(600px 180px at 0% 0%, var(--chapter-wash, var(--chapter-glow)), transparent 70%),
     var(--surface);
   border: 1px solid var(--hairline); border-radius: 22px; box-shadow: var(--shadow);
   overflow: hidden;
@@ -7591,9 +7591,34 @@ body.ad-open { overflow: hidden; }
 /* DIMMING BY OPACITY. On black, 55% opacity is a quieter grey; on white it
    is unreadable — a planned AI feature at 2.6:1, a disabled "reset" at 2.1.
    On paper, "less important" is the secondary ink, at full opacity. */
-:root[data-theme="light"] .ai-feat-planned,
-:root[data-theme="light"] .dv-badge.is-off,
-:root[data-theme="light"] .cov-card.cov-none { opacity: 1; }
-:root[data-theme="light"] .ai-feat-planned .ai-feat-name { color: var(--ink-2); }
-:root[data-theme="light"] .dv-badge.is-off { color: var(--ink-3); }
-:root[data-theme="light"] .ap-tok-reset.is-off { opacity: 1; color: var(--ink-3); }
+/* v151: and on black too, once the third grey was measured against cards
+   rather than the page — so these are no longer light-only. */
+.ai-feat-planned,
+.dv-badge.is-off,
+.cov-card.cov-none { opacity: 1; }
+.ai-feat-planned .ai-feat-name { color: var(--ink-2); }
+.dv-badge.is-off { color: var(--ink-3); }
+.ap-tok-reset.is-off { opacity: 1; color: var(--ink-3); }
+
+/* ============================================================
+   v151 — DARK and NIGHT, held to AA the same way
+
+   The third grey, --ink-3, was set against the PAGE (#7c8099 is 5:1 on
+   the dark page) and then used on cards, tinted panels and pills, where
+   the background is lighter. There it fell to 3.8:1. Night dims everything
+   on purpose, and its --ink-3 #5a6079 was 3.1:1 even on the page.
+
+   Both greys move up just enough to clear 4.5:1 on the lightest surface
+   each theme draws them on. The order stays the same, ink > ink-2 > ink-3,
+   so the hierarchy reads as it did. Night stays the dimmest of the three
+   themes.
+
+   The library's chapter cards washed their corner in the chapter colour at
+   35%, right behind the heading's subtitle (3.1:1). The wash is now 20%
+   (--chapter-wash). The 4px edge stripe keeps the full colour, so each
+   chapter is still told apart at a glance.
+
+   Dimming with opacity is gone in every theme, not only in light.
+   ============================================================ */
+:root:not([data-theme]), :root[data-theme="dark"] { --ink-3: #9095ad; }
+:root[data-theme="night"] { --ink-2: #9aa0b9; --ink-3: #858ba4; }

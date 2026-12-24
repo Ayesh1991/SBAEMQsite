@@ -360,18 +360,21 @@ write `{ text, marks }`.
   checks it against Node's. Don't touch it without that.
 - Setup and sandbox testing: `docs/PAYMENTS-SETUP.md`.
 
-## The light theme (v150)
+## Colour contrast (v150–v151)
 
-- **Light is held to WCAG AA by measurement.** `tools/contrast-audit.mjs`
-  walks every screen; t150 fails if any text drops below 4.5:1 (3:1 large).
-  Run it after touching a colour: `node tools/contrast-audit.mjs light`.
+- **Every theme is held to WCAG AA by measurement.** `tools/contrast-audit.mjs`
+  walks every screen. t150 (light) and t151 (dark, night) fail if any text
+  drops below 4.5:1 (3:1 for large text). Run it after touching a colour:
+  `node tools/contrast-audit.mjs light|dark|night`.
+- **Measure a grey against the lightest surface it sits on**, not the
+  page. `--ink-3` passed on the dark page and failed on every card (v151).
 - **Never write a text colour as a hex literal.** Use a token (`--good`,
   `--bad`, `--amber`, `--teal`, `--gold`, `--ink-3`…). A literal is the
   dark theme's colour forever — that is how 83 of them escaped light.
   A new token needs its dark value in `:root` and its light value in the
-  v150 block at the end of `css/styles.css`.
-- **Don't dim with `opacity`.** It is quiet on black and unreadable on
-  white. Use the secondary ink.
+  v150 block at the end of `css/styles.css` (dark/night overrides: v151 block).
+- **Don't dim text with `opacity`.** It fails on black and on white.
+  Use the secondary ink.
 - Text on a filled accent is `#fff` in light; the dark theme's near-black
   only works on its bright accents.
 
@@ -390,7 +393,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 51 files, summarised
+npm test                                       # all 52 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -444,7 +447,7 @@ and must never appear in the repo.
 | Sponsored pre-roll | `js/ads.js` |
 | Course subscriptions (page / server) | `js/plans.js` / `functions/api/pay.js` |
 | A group's page (wall/chat/files/papers) | `js/group.js` |
-| Colour contrast audit (light held to AA) | `tools/contrast-audit.mjs` |
+| Colour contrast audit (every theme held to AA) | `tools/contrast-audit.mjs` |
 | Schema, RLS, migrations | `supabase/schema.sql` |
 
 The roadmap and phase plan: `docs/PHASES.md`.
