@@ -2811,7 +2811,7 @@ const DevConsole = (() => {
         <div class="ai-feat" data-feat="${f.id}">
           <div class="ai-feat-main">
             <div class="ai-feat-name">${f.name}
-              <span class="qedit-tag" style="background:rgba(52,211,153,.15);color:#34d399">live</span>
+              <span class="qedit-tag" style="background:rgba(52,211,153,.15);color:var(--good)">live</span>
               <span class="tiny muted">free · Groq</span>
             </div>
             <p class="muted tiny">${f.desc}</p>
@@ -2829,7 +2829,7 @@ const DevConsole = (() => {
         <div class="ai-feat ${planned ? 'ai-feat-planned' : ''}" data-feat="${f.id}">
           <div class="ai-feat-main">
             <div class="ai-feat-name">${f.name}
-              ${planned ? '<span class="qedit-tag">in development</span>' : '<span class="qedit-tag" style="background:rgba(52,211,153,.15);color:#34d399">live</span>'}
+              ${planned ? '<span class="qedit-tag">in development</span>' : '<span class="qedit-tag" style="background:rgba(52,211,153,.15);color:var(--good)">live</span>'}
               <span class="tiny muted">${f.billing === 'per-user' ? 'billed per user' : 'shared pool'}</span>
             </div>
             <p class="muted tiny">${f.desc}</p>
