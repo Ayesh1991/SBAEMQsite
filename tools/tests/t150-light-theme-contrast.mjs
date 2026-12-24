@@ -53,8 +53,8 @@ say('the light tokens clear 4.5:1 on every light surface (values pinned)',
 sec('3. STAMPS');
 const h = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '150', vs.join(', '));
-say('  the service worker agrees', /aureum-v150/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', vs.length === 1 && sw.includes("'aureum-v" + vs[0] + "'"));
 
 console.log('\nfails=' + fails);
 process.exit(fails ? 1 : 0);
