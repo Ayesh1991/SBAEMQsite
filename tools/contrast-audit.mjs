@@ -1,0 +1,224 @@
+/* contrast-audit.mjs — is every piece of text readable in a theme?
+
+   Signs in on the local backend, seeds one row in every bank, visits the
+   app's screens in the chosen theme, and measures every visible piece of
+   text against what is actually behind it: the background colours of its
+   ancestors composited together, and — where text sits on a gradient, or
+   IS a gradient (background-clip: text) — the worst stop of that gradient.
+
+   WCAG 2.2 AA: 4.5:1 for body text, 3:1 for large text (24px, or 18.66px
+   bold). Prints the failures grouped by what they are, worst first.
+
+     node tools/contrast-audit.mjs                 # light theme
+     node tools/contrast-audit.mjs dark            # any theme
+     node tools/contrast-audit.mjs light --json    # machine-readable
+
+   Used by t150 to hold the light theme to AA; run it by hand after any
+   colour change. It measures colour only — it cannot see text drawn in
+   an image or a canvas, and it treats a translucent background over a
+   picture as if the picture were the page background. */
+import { launch } from './tests/browser.mjs';
+
+export const ROUTES = [
+  '#/', '#/auth', '#/dashboard', '#/library', '#/paper/ca-paper', '#/quiz/ca-paper/SBA/study',
+  '#/results/LAST', '#/osce', '#/osce/station/ca-osce', '#/cards', '#/cards/ca-deck', '#/cases',
+  '#/library/essay', '#/studio', '#/editor', '#/review', '#/profile', '#/subscription', '#/billing',
+  '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
+  '#/dev/ads', '#/dev/billing', '#/dev/review', '#/dev/ai', '#/dev/settings', '#/dev/remake'
+];
+
+/** Runs in the page. Returns one row per text element that fails. */
+function measure() {
+  const parse = s => {
+    const m = String(s).match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  };
+  const stops = img => (String(img).match(/rgba?\([^)]+\)/g) || []).map(parse).filter(Boolean);
+  const over = (top, under) => {           // composite top over an opaque under
+    const a = top.a;
+    return { r: top.r * a + under.r * (1 - a), g: top.g * a + under.g * (1 - a), b: top.b * a + under.b * (1 - a), a: 1 };
+  };
+  const lum = c => {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (x, y) => { const a = lum(x), b = lum(y); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  const pageBg = (() => {
+    const b = parse(getComputedStyle(document.body).backgroundColor);
+    const h = parse(getComputedStyle(document.documentElement).backgroundColor);
+    return b && b.a ? over(b, h && h.a ? over(h, { r: 255, g: 255, b: 255, a: 1 }) : { r: 255, g: 255, b: 255, a: 1 })
+      : h && h.a ? over(h, { r: 255, g: 255, b: 255, a: 1 }) : { r: 255, g: 255, b: 255, a: 1 };
+  })();
+  /* The candidate backgrounds behind an element: every way its ancestors'
+     gradients could fall, composited. Usually just one. */
+  const backgrounds = el => {
+    const layers = [];
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      const img = cs.backgroundImage;
+      const clipText = /text/.test(cs.backgroundClip || cs.webkitBackgroundClip || '');
+      if (img && img !== 'none' && !clipText && /gradient/.test(img)) {
+        const st = stops(img).filter(s => s.a > 0.05);
+        if (st.length) layers.push({ grad: st });
+      }
+      const c = parse(cs.backgroundColor);
+      if (c && c.a > 0) layers.push({ color: c });
+      if (c && c.a >= 1) break;
+    }
+    let outs = [pageBg];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const L = layers[i];
+      if (L.color) outs = outs.map(u => over(L.color, u));
+      else outs = outs.flatMap(u => L.grad.map(g => over(g, u)));
+    }
+    return outs;
+  };
+  const visible = el => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    for (let n = el; n; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.15) return false;
+    }
+    return true;
+  };
+  const name = el => {
+    const cls = [...el.classList].slice(0, 2).join('.');
+    const p = el.parentElement;
+    const pc = p ? [...p.classList].slice(0, 1).join('.') : '';
+    return (pc ? '.' + pc + ' > ' : '') + el.tagName.toLowerCase() + (cls ? '.' + cls : '');
+  };
+  const out = [];
+  const seen = new Set();
+  for (const el of document.querySelectorAll('body *')) {
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|CANVAS|VIDEO|IMG|OPTION|TEXTAREA)$/i.test(el.tagName)) continue;
+    if (el.closest('svg, [aria-hidden="true"], .sr-only, .visually-hidden')) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim().length > 1)
+      .map(n => n.textContent.trim()).join(' ');
+    const isField = el.tagName === 'INPUT' && /^(text|email|number|search|tel|password|date|)$/.test(el.type || '') && el.value;
+    if (!own && !isField) continue;
+    if (el.disabled || el.closest('[disabled], [aria-disabled="true"]')) continue;
+    if (!visible(el)) continue;
+    const cs = getComputedStyle(el);
+    const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
+    const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;
+    let opacity = 1;
+    for (let n = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity) || 1;
+    const bgs = backgrounds(el);
+    const clipText = /text/.test(cs.backgroundClip || cs.webkitBackgroundClip || '') && /gradient/.test(cs.backgroundImage);
+    let fgs;
+    if (clipText) fgs = stops(cs.backgroundImage);
+    else {
+      const c = parse(cs.color); if (!c) continue;
+      /* Transparent text inside a gradient-clipped parent is painted by the
+         parent's gradient (the results page's big percentage). */
+      if (c.a === 0) {
+        let g = null;
+        for (let n = el.parentElement; n && !g; n = n.parentElement) {
+          const ps = getComputedStyle(n);
+          if (/text/.test(ps.backgroundClip || ps.webkitBackgroundClip || '') && /gradient/.test(ps.backgroundImage)) g = stops(ps.backgroundImage);
+        }
+        if (!g || !g.length) continue;
+        fgs = g;
+      } else fgs = [c];
+    }
+    let worst = Infinity, wf = null, wb = null;
+    for (const f0 of fgs) for (const b of bgs) {
+      const f = over({ ...f0, a: (f0.a == null ? 1 : f0.a) * opacity }, b);
+      const r = ratio(f, b);
+      if (r < worst) { worst = r; wf = f; wb = b; }
+    }
+    if (worst >= need) continue;
+    const key = name(el) + '|' + Math.round(worst * 10);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const hex = c => '#' + [c.r, c.g, c.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+    out.push({ what: name(el), text: (own || el.value || '').slice(0, 50), ratio: Math.round(worst * 100) / 100, need,
+      fg: hex(wf), bg: hex(wb), size: Math.round(size), gradientText: clipText || undefined });
+  }
+  return out;
+}
+
+export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', routes = ROUTES, width = 1300 } = {}) {
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+  await ctx.addInitScript(t => {
+    let real;
+    Object.defineProperty(window, 'AUREUM_CONFIG', { configurable: true, get() { return real; },
+      set(v) { real = v; if (real) real.supabase = { url: '', anonKey: '' }; } });
+    try { localStorage.setItem('aureum.theme', t); } catch {}
+    /* The pre-roll and first-run tours would sit over the page. */
+    try { sessionStorage.setItem('aureum-passkey', '1'); } catch {}
+  }, theme);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+
+  const results = [];
+  const visit = async (route) => {
+    await page.goto(base + '/index.html' + route, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1600);
+    const rows = await page.evaluate(measure);
+    rows.forEach(r => results.push(Object.assign({ route }, r)));
+  };
+
+  /* Signed out first: the landing page and the sign-in card. */
+  await page.goto(base + '/index.html?r=' + Math.random() + '#/', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1200);
+  for (const r of routes.filter(r => r === '#/' || r === '#/auth')) await visit(r);
+
+  await page.goto(base + '/index.html#/auth'); await page.waitForTimeout(900);
+  await page.click('#auth-toggle'); await page.waitForTimeout(300);
+  await page.fill('input[name=name]', 'Dr Audit');
+  await page.fill('input[name=email]', 'ayeshmantha@gmail.com');
+  await page.fill('input[name=password]', 'Lotus-pond-41');
+  await page.click('#auth-form button[type=submit]'); await page.waitForTimeout(1700);
+  await page.evaluate(async () => {
+    await Backend.publishPaper({ id: 'ca-paper', title: 'Antepartum haemorrhage', categoryId: 'obstetrics',
+      sectionId: 'obs-antenatal', topicId: 't-preconception', sba: 2, emq: 0, tf: 0, tracks: ['pgim-og-2'],
+      content: { topic: 'APH', sba: [
+        { stem: 'A 32-year-old at 34 weeks bleeds painlessly.', lead: 'What is the most likely cause?',
+          options: ['Placenta praevia', 'Abruption', 'Vasa praevia', 'Cervicitis', 'Show'], answer: 0,
+          explanation: 'Painless bleeding suggests praevia.', hook: 'Painless = praevia' },
+        { stem: 'Second question stem.', options: ['a', 'b', 'c', 'd', 'e'], answer: 1, explanation: 'b.' }] } });
+    await Backend.publishOsceStation({ id: 'ca-osce', topic: 'Abdominal incisions', scenario: 'Discuss the choice of incision.',
+      tracks: ['pgim-og-2'], minutes: 15, questions: [{ prompt: 'Which incision?', marks: 10, marking_points: ['Pfannenstiel'] }] });
+    await Backend.publishFlashcardDeck({ id: 'ca-deck', title: 'Abnormal uterine bleeding', cardCount: 1, tracks: ['pgim-og-2'],
+      content: { topic: 'AUB', cards: [{ id: '1', question: 'What replaced menorrhagia?', answer: 'Heavy menstrual bleeding' }] } });
+    await Backend.publishCase({ id: 'ca-case', topic: 'Postpartum haemorrhage', tracks: ['pgim-og-2'], phases: [], questions: [] });
+    await Backend.saveTrack({ id: 'ca-paid', name: 'MRCOG Part 2', short: 'MRCOG 2', stage: 'pg-exit', subjects: [],
+      sort: 20, isLive: true, isFree: false, positions: [], priceLkr: 2500, billingPeriod: 'month' });
+    /* One finished attempt, so results and history have something to draw. */
+    const a = await Backend.recordAttempt({ paperId: 'ca-paper', kind: 'SBA', mode: 'study', total: 2, correct: 1,
+      percent: 50, durationSec: 60, detail: [] }).catch(() => null);
+    window.__lastAttempt = a && (a.attemptId || a.id);
+  });
+  const last = await page.evaluate(() => window.__lastAttempt || '');
+  for (const r of routes.filter(r => r !== '#/' && r !== '#/auth')) await visit(r === '#/results/LAST' ? '#/results/' + last : r);
+
+  await browser.close();
+  return { theme, results, errors };
+}
+
+/* ---------- run from the command line ---------- */
+if (import.meta.url === 'file://' + process.argv[1]) {
+  const theme = process.argv.find(a => /^(light|dark|night)$/.test(a)) || 'light';
+  const { results, errors } = await audit({ theme });
+  if (process.argv.includes('--json')) { console.log(JSON.stringify(results, null, 1)); process.exit(0); }
+  const groups = {};
+  for (const r of results) {
+    const k = r.what + '  ' + r.fg + ' on ' + r.bg;
+    (groups[k] = groups[k] || { ...r, routes: new Set(), n: 0 }).n++;
+    groups[k].routes.add(r.route);
+  }
+  const list = Object.values(groups).sort((a, b) => a.ratio - b.ratio);
+  console.log(`\n${theme} theme — ${results.length} failing text elements in ${list.length} kinds\n`);
+  for (const g of list) {
+    console.log(`${String(g.ratio).padEnd(5)} (need ${g.need})  ${g.what}${g.gradientText ? ' [gradient text]' : ''}`);
+    console.log(`      ${g.fg} on ${g.bg} · ${g.size}px · "${g.text}" · ${[...g.routes].slice(0, 4).join(' ')}${g.routes.size > 4 ? ' …' : ''}`);
+  }
+  if (errors.length) console.log('\npage errors:\n  ' + errors.join('\n  '));
+}
