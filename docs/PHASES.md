@@ -1359,6 +1359,33 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v150 — The light theme, readable everywhere (WCAG AA by measurement)
+
+Most people use apps with dark text on a white page, so light has to be
+as finished as dark. It wasn't: an audit of 32 screens found **113 pieces
+of text below WCAG AA** (4.5:1 for body text, 3:1 for large).
+
+- v52's own light tokens were short: secondary grey `#7b8798` at 3.65:1,
+  the link/primary teal at 4.26:1, and white on the gold buttons at 3.25:1.
+- Every component written since v52 hard-coded the **dark theme's neon**
+  (`#34d399`, `#e8a33d`…) as its text colour, so light never reached it.
+  83 such literals are now tokens (`--good`, `--amber`, `--bad-soft`,
+  `--good-soft`). In dark each token *is* the literal it replaced, so dark
+  is unchanged.
+- The countdown's gold gradient ended in `#ffe6a6` — the page colour.
+- Things "dimmed" with `opacity` (planned AI features, a disabled reset):
+  quiet on black, unreadable on white. On paper, quieter means the
+  secondary ink at full opacity.
+- Text on a filled accent is white in light: the near-black used in dark
+  was chosen against the bright accents.
+
+`tools/contrast-audit.mjs` measures every visible piece of text against
+what is really behind it (composited backgrounds, the worst stop of any
+gradient, gradient-clipped text). **t150 fails the build if light drops
+below AA**, at desktop and phone width. The dark and night themes have
+smaller shortfalls of their own (mostly `--ink-3` on tinted cards) —
+left for a later release, and not asserted yet.
+
 ## v149 — Paying for a course, through PayHere (sandbox first)
 
 A candidate can subscribe to a course by card, monthly or yearly, on
