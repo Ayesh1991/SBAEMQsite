@@ -25,16 +25,13 @@ const FX = (() => {
   function heroIntro(root) {
     if (!hasGSAP()) return;
     const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-    tl.fromTo(root.querySelectorAll('.hero-kicker'), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.6 })
-      .fromTo(root.querySelectorAll('.hero-title .line'),
+    tl.fromTo(root.querySelectorAll('.hero-title .line'),
         { opacity: 0, y: 60, rotateX: 35 },
-        { opacity: 1, y: 0, rotateX: 0, duration: 0.9, stagger: 0.12 }, '-=0.3')
+        { opacity: 1, y: 0, rotateX: 0, duration: 0.9, stagger: 0.12 })
       .fromTo(root.querySelectorAll('.hero-sub, .hero-cta'),
         { opacity: 0, y: 24 },
         { opacity: 1, y: 0, duration: 0.7, stagger: 0.1 }, '-=0.45')
-      .fromTo(root.querySelectorAll('.hero-stat'),
-        { opacity: 0, y: 18 },
-        { opacity: 1, y: 0, duration: 0.5, stagger: 0.08 }, '-=0.4');
+      .fromTo(root.querySelectorAll('.lp-art'), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.7 }, '-=0.6');
   }
 
   /* ---------- numbers & meters ---------- */
@@ -75,7 +72,7 @@ const FX = (() => {
 
   function confetti(host, count = 90) {
     if (reducedMotion) return;
-    const colors = ['#5eead4', '#a78bfa', '#f4c95d', '#3987e5', '#f0abc9'];
+    const colors = ['#6d3bea', '#3b63ec', '#10a076', '#e06e1a', '#b0348c'];
     const layer = document.createElement('div');
     layer.className = 'confetti-layer';
     host.appendChild(layer);

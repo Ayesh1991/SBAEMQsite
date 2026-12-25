@@ -96,19 +96,19 @@ const Flashcards = (() => {
   function deckCardHTML(d, st) {
     const pct = st.total ? Math.round((st.learned / st.total) * 100) : 0;
     return `
-      <a class="fc-deck" href="#/cards/${encodeURIComponent(d.id)}" style="--fc-accent:linear-gradient(135deg,#a78bfa,#5eead4)">
+      <a class="fc-deck" href="#/cards/${encodeURIComponent(d.id)}">
         <div class="fc-deck-top">
-          <span class="fc-deck-ico">🃏</span>
+          ${Icon.tile('cards')}
           ${st.reviewDue ? `<span class="fc-due-badge">${st.reviewDue} to review</span>`
             : st.fresh ? `<span class="fc-new-badge">${st.fresh} new</span>`
-            : `<span class="fc-done-badge">✓ up to date</span>`}
+            : `<span class="fc-done-badge">Up to date</span>`}
         </div>
         <h3 class="fc-deck-title">${esc(d.title)}</h3>
         <p class="fc-deck-source muted">${esc(d.source || '')}</p>
         <div class="fc-deck-meter"><span style="width:${pct}%"></span></div>
         <div class="fc-deck-foot">
-          <span class="muted tiny">${st.total} cards · ${st.learned} learned</span>
-          <span class="fc-deck-go">Study →</span>
+          <span>${st.total} card${st.total === 1 ? '' : 's'}, ${st.learned} learned</span>
+          <span class="fc-deck-go">Study ${Icon.svg('next')}</span>
         </div>
       </a>`;
   }
@@ -135,9 +135,8 @@ const Flashcards = (() => {
     view.innerHTML = `
       <section class="page">
         <header data-animate>
-          <p class="kicker">FLASHCARDS · SPACED REPETITION</p>
-          <h1 class="page-title">Rapid recall decks</h1>
-          <p class="muted">Guideline flashcards with a spaced-repetition schedule that brings each card back exactly when you're about to forget it. Your progress saves after every card.</p>
+          <h1 class="page-title">Flashcards</h1>
+          <p class="muted">Each card comes back just before you would forget it. Your progress is saved after every card.</p>
         </header>
         <div id="fc-body"><p class="muted">Loading your decks…</p></div>
       </section>`;
@@ -153,7 +152,7 @@ const Flashcards = (() => {
        "No decks published yet" is a lie when there are decks and a chip is
        hiding them, and it sends somebody to the importer to fix a filter. */
     if (!list.length) {
-      body.innerHTML = `${subjectBar}<div class="fc-empty card"><span class="fc-empty-ico">🗂️</span>
+      body.innerHTML = `${subjectBar}<div class="fc-empty card">${Icon.tile('cards')}
         ${deckSubject
           ? `<p>No decks under ${esc(Course.subjectName(deckSubject))} yet.</p>
              <p class="muted tiny">Choose <strong>All subjects</strong> above to see the rest.</p>`
@@ -171,14 +170,14 @@ const Flashcards = (() => {
     const totalCards = rows.reduce((n, r) => n + r.st.total, 0);
 
     body.innerHTML = `
-      <div class="fc-summary card" data-animate>
-        <div><strong>${rows.length}</strong><span>Decks</span></div>
-        <div><strong class="${totalDue ? 'gold' : 'good'}">${totalDue}</strong><span>Cards due now</span></div>
-        <div><strong>${totalCards}</strong><span>Total cards</span></div>
+      <div class="fc-summary" data-animate>
+        <div class="stat-tile">${Icon.tile('cards', 'violet')}<div><strong>${rows.length}</strong><span>${rows.length === 1 ? 'Deck' : 'Decks'}</span></div></div>
+        <div class="stat-tile">${Icon.tile('repeat', totalDue ? 'orange' : 'green')}<div><strong>${totalDue}</strong><span>Due now</span></div></div>
+        <div class="stat-tile">${Icon.tile('list', 'blue')}<div><strong>${totalCards}</strong><span>Cards in all</span></div></div>
       </div>
       <div class="lib-search" data-animate>
-        <span class="lib-search-ico">⌕</span>
-        <input type="search" id="fc-search" placeholder="Search decks by name… e.g. breech, PPROM, FGR" autocomplete="off">
+        <span class="lib-search-ico">${Icon.svg('search')}</span>
+        <input type="search" id="fc-search" placeholder="Search decks by name" autocomplete="off">
       </div>
       <div class="lib-filters" id="fc-filters" data-animate>
         <button class="filter-chip active" data-f="all">All <span>${rows.length}</span></button>
@@ -212,7 +211,7 @@ const Flashcards = (() => {
       const letters = Object.keys(groups).sort((a, b) => a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b));
       groupsEl.innerHTML = letters.map(L => `
         <details class="chapter-section fc-group" open>
-          <summary><span class="cs-caret">▸</span><span class="cs-title">${L}</span><span class="cs-count">${groups[L].length}</span></summary>
+          <summary><span class="cs-caret">${Icon.svg('chevron')}</span><span class="cs-title">${L}</span><span class="cs-count">${groups[L].length}</span></summary>
           <div class="cs-body"><div class="fc-deck-grid">${groups[L].map(r => deckCardHTML(r.d, r.st)).join('')}</div></div>
         </details>`).join('');
     }
@@ -282,18 +281,17 @@ const Flashcards = (() => {
       view.innerHTML = `
         <section class="page narrow fc-study">
           <header class="fc-study-head" data-animate>
-            <a class="link muted" href="#/cards">← Decks</a>
+            <a class="back-link" href="#/cards">${Icon.svg('back')} All decks</a>
             <div class="fc-study-titles">
               <h1 class="fc-study-title">${esc(deck.title)}</h1>
-              ${s.studyAhead ? `<span class="fc-ahead-chip">Study-ahead · nothing due today</span>` : ''}
+              ${s.studyAhead ? `<span class="fc-ahead-chip">Nothing is due today, so this is extra practice</span>` : ''}
             </div>
           </header>
           <div class="fc-progress"><span id="fc-fill"></span></div>
           <p class="fc-counter" id="fc-counter"></p>
           <div id="fc-stage"></div>
           <div class="fc-ai" id="fc-ai">
-            <button class="fc-ai-tab" id="fc-ai-tab" aria-expanded="false"
-              title="Ask the AI tutor about this card">✨ <span>Ask the AI tutor about this card</span></button>
+            <button class="fc-ai-tab" id="fc-ai-tab" aria-expanded="false"><span>Ask the AI tutor about this card</span></button>
             <div class="fc-ai-panel" id="fc-ai-panel" hidden></div>
           </div>
         </section>`;
@@ -376,12 +374,12 @@ const Flashcards = (() => {
 
       if (!c) return paintComplete();
       const st = s.prog[c.id];
-      const meta = st && st.reps ? `seen ${st.reps}× · next in ${st.interval || 0}d` : 'new card';
+      const meta = st && st.reps ? `seen ${st.reps} time${st.reps === 1 ? '' : 's'}` : 'new card';
       stage.innerHTML = `
         <div class="fc-card ${s.revealed ? 'is-flipped' : ''}" id="fc-card" data-animate>
           <div class="fc-card-inner">
             <div class="fc-face fc-front">
-              <span class="fc-face-tag">Question · ${esc(meta)}</span>
+              <span class="fc-face-tag">Question, ${esc(meta)}</span>
               <div class="fc-qtext">${md(c.question)}</div>
               <button class="btn btn-gold fc-reveal" id="fc-reveal">Show answer</button>
             </div>
@@ -393,9 +391,9 @@ const Flashcards = (() => {
           </div>
         </div>
         <div class="fc-nav" id="fc-nav">
-          <button class="btn btn-ghost btn-sm" id="fc-prev" ${s.i === 0 ? 'disabled' : ''} title="Previous card (←, or swipe right)">‹ Back</button>
-          <button class="btn btn-ghost btn-sm" id="fc-flip" title="Flip the card (Space, tap, or swipe up/down)">↻ Flip</button>
-          <button class="btn btn-ghost btn-sm" id="fc-next" ${s.i >= s.queue.length - 1 ? 'disabled' : ''} title="Next card (→, or swipe left)">Next ›</button>
+          <button class="btn btn-ghost btn-sm" id="fc-prev" ${s.i === 0 ? 'disabled' : ''} title="Previous card (←, or swipe right)">Back</button>
+          <button class="btn btn-ghost btn-sm" id="fc-flip" title="Flip the card (Space, tap, or swipe up/down)">Flip</button>
+          <button class="btn btn-ghost btn-sm" id="fc-next" ${s.i >= s.queue.length - 1 ? 'disabled' : ''} title="Next card (→, or swipe left)">Next</button>
         </div>
         <div class="fc-grades" id="fc-grades" ${s.revealed ? '' : 'hidden'}>
           <button class="fc-grade fc-again" data-g="again"><strong>Again</strong><span>&lt;1d</span></button>
@@ -403,7 +401,7 @@ const Flashcards = (() => {
           <button class="fc-grade fc-good"  data-g="good"><strong>Good</strong><span>${previewInterval(st, 'good')}</span></button>
           <button class="fc-grade fc-easy"  data-g="easy"><strong>Easy</strong><span>${previewInterval(st, 'easy')}</span></button>
         </div>
-        <p class="fc-hint muted tiny">Tap / <kbd>Space</kbd> flips · <kbd>←</kbd><kbd>→</kbd> move · swipe ⇄ next/back, ⇅ flip · <kbd>1–4</kbd> grade</p>`;
+        <p class="fc-hint muted tiny">Tap the card or press <kbd>Space</kbd> to flip. Swipe or use <kbd>←</kbd> <kbd>→</kbd> to move. Press <kbd>1</kbd> to <kbd>4</kbd> to grade.</p>`;
 
       // After the answer is shown, tapping the card flips it back and forth
       // (question ↔ answer) as often as you like; the grade buttons stay put.
@@ -443,7 +441,7 @@ const Flashcards = (() => {
       const stats = deckStats(deck, s.prog);
       stage.innerHTML = `
         <div class="fc-complete card" data-animate>
-          <div class="fc-complete-ring">✓</div>
+          <div class="fc-complete-ring">${Icon.svg('check')}</div>
           <h2>Deck complete</h2>
           <p class="muted">${s.good} known · ${s.again} sent back for review this session.</p>
           <div class="fc-complete-stats">

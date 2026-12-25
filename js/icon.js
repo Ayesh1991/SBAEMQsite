@@ -1,0 +1,50 @@
+/* ============================================================
+   icon.js — the line icons, in one place.
+   A 24-unit box and one path each, drawn with the text colour, so an icon
+   is right in every theme and beside any label. An emoji is neither: it
+   brings its own colours and looks different on every phone.
+   ============================================================ */
+
+const Icon = (() => {
+  const P = {
+    /* the menu */
+    home: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',
+    book: 'M12 6c-2-1.500-5-2-8-1.500V18c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V4.500C17 4 14 4.500 12 6zM12 6v13.500',
+    mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
+    cards: 'M8 4h11a1 1 0 0 1 1 1v10M4 9h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
+    case: 'M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 8h16v11H4zM12 11v5M9.500 13.500h5',
+    chat: 'M4 5h16v11H11l-4 4v-4H4z',
+    people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 3-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500',
+    user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7',
+    edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
+    gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+    more: 'M4 7h16M4 12h16M4 17h16',
+    /* everywhere else */
+    search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16.200 16.200L21 21',
+    check: 'M5 12.500l4.500 4.500L19 7.500',
+    cross: 'M6 6l12 12M18 6L6 18',
+    target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    flame: 'M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.500 1 2 1.800 2.300C10.500 8.500 11 5.500 12 3z',
+    help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.8.4-1 .9-1 1.700M12 16.800v.1',
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.500 2',
+    calendar: 'M4 7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10.500h16M8.500 3.500v4M15.500 3.500v4',
+    back: 'M19 12H5M11 6l-6 6 6 6',
+    next: 'M5 12h14M13 6l6 6-6 6',
+    chevron: 'M9 5.500l6.500 6.500L9 18.500',
+    flag: 'M6 21V4M6 5h11l-2 4 2 4H6',
+    note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.500 9h7M8.500 12.500h4',
+    warn: 'M12 4l9 16H3zM12 10v4.500M12 17.300v.1',
+    strike: 'M4 12h16M8 8c.5-2.500 7-3 8 0M8 16c1 3 7.500 3 8-.5',
+    bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
+    bulb: 'M9 17.500c0-2.500-3-3.500-3-7.500a6 6 0 0 1 12 0c0 4-3 5-3 7.500zM10 21h4',
+    list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.1M4.500 12h.1M4.500 18h.1',
+    pen: 'M4 20c5-1 4-6 8-6M12 14c-1-5 3-10 8-11-1 5-4 9-8 11z',
+    repeat: 'M4 11a8 8 0 0 1 14-4.500L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.500L4 15M4 20v-5h5',
+    star: 'M12 4l2.400 5 5.600.8-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.8z'
+  };
+  const svg = (id, cls = 'ico') =>
+    `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[id] || P.more}"/></svg>`;
+  /* An icon on a tinted square: `tone` is violet, blue, green, orange or red. */
+  const tile = (id, tone = 'violet', cls = '') => `<span class="ico-tile is-${tone} ${cls}">${svg(id)}</span>`;
+  return { svg, tile, names: Object.keys(P) };
+})();

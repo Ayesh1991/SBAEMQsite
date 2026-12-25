@@ -137,7 +137,7 @@ const Quiz = (() => {
     ov.className = 'idle-overlay';
     ov.innerHTML = `
       <div class="idle-card" role="dialog" aria-modal="true" aria-labelledby="idle-title">
-        <div class="idle-icon">⏸</div>
+        <div class="idle-icon">${Icon.svg('clock')}</div>
         <h3 id="idle-title">Are you still there?</h3>
         <p class="muted">Your paper is paused so a break doesn't count against your timing. The clock stays frozen until you're ready.</p>
         <button class="btn btn-gold" id="idle-resume">I'm back — resume the clock</button>
@@ -216,27 +216,33 @@ const Quiz = (() => {
     state.container.innerHTML = `
       <div class="quiz-shell" data-animate>
         <header class="quiz-head">
-          <div>
-            <span class="chip chip-${q.kind.toLowerCase()}">${q.kind}</span>
-            <span class="chip chip-mode">${mode === 'study' ? 'STUDY' : 'EXAM'}</span>
-            <h2 class="quiz-title">${esc(state.loaded.paper.topic || state.loaded.meta.title)}</h2>
-            <p class="quiz-crumb">${esc(state.loaded.path.category?.title || '')}${state.loaded.path.topic ? ' · ' + esc(state.loaded.path.topic.title) : ''}</p>
+          <button type="button" class="quiz-exit" id="quiz-quit" aria-label="Leave this set" title="Leave this set">${Icon.svg('back')}</button>
+          <div class="quiz-head-say">
+            <h1 class="quiz-title">${esc(state.loaded.paper.topic || state.loaded.meta.title)}</h1>
+            <p class="quiz-crumb">${esc([state.loaded.path.category?.title, state.loaded.path.topic?.title].filter(Boolean).join(', '))}</p>
           </div>
           <div class="quiz-head-right">
-            ${mode === 'exam' && state.timeLimitSec ? `<div class="quiz-timer" id="quiz-timer">${fmtTime(state.remaining)}</div>` : ''}
-            ${state.onSwitch ? `<button class="btn btn-ghost btn-sm" id="quiz-rapid"
-              title="Show the whole T/F section as one list">⚡ Rapid</button>` : ''}
-            <button class="btn btn-ghost btn-sm" id="quiz-quit">Exit</button>
+            ${state.onSwitch ? `<button type="button" class="btn btn-glass btn-sm" id="quiz-rapid"
+              title="Show the whole T/F section as one list">${Icon.svg('list')} Show as a list</button>` : ''}
+            <span class="quiz-mode">${({ TF: 'T/F' })[q.kind] || q.kind}, ${mode === 'study' ? 'study' : 'exam'} mode</span>
+            ${mode === 'exam' && state.timeLimitSec ? `<div class="quiz-timer" id="quiz-timer" role="timer" aria-label="Time left">${fmtTime(state.remaining)}</div>` : ''}
           </div>
+          <div class="quiz-progressbar"><span style="width:${(answered / total) * 100}%"></span></div>
         </header>
-
-        <div class="quiz-progressbar"><span style="width:${(answered / total) * 100}%"></span></div>
 
         <div class="quiz-body">
           <main class="quiz-question" id="quiz-question">
+            <div class="q-top">
+              <p class="q-number">Question ${index + 1} of ${total}</p>
+              <div class="q-tools">
+                ${mode === 'exam' ? `<button type="button" class="q-tool ${state.flags.has(index) ? 'flag-on' : ''}" id="quiz-flag" aria-pressed="${state.flags.has(index)}">${Icon.svg('flag')}${state.flags.has(index) ? 'Flagged' : 'Flag'}</button>` : ''}
+                ${state.simulator ? `<button type="button" class="q-tool ${state.flawed.has(index) ? 'flawed-on' : ''}" id="quiz-flawed" aria-pressed="${state.flawed.has(index)}" title="Leave this question out of your score if it is flawed or below standard">${Icon.svg('warn')}${state.flawed.has(index) ? 'Left out' : 'Flawed'}</button>` : ''}
+                <button type="button" class="q-tool ${hasNote ? 'note-on' : ''}" id="quiz-note">${Icon.svg('note')}${hasNote ? 'Your note' : 'Note'}</button>
+              </div>
+            </div>
+            <div id="q-note"></div>
             ${q.kind === 'EMQ' && q.theme ? `
               <div class="emq-theme"><h3>${esc(q.theme)}</h3>${q.instruction ? `<p>${esc(q.instruction)}</p>` : ''}</div>` : ''}
-            <p class="q-number">Question ${index + 1} of ${total}</p>
             ${/* A TRUE/FALSE LEAD-IN GOES ABOVE ITS STATEMENT, because that
                   is the sentence the statement completes — "Regarding
                   pre-eclampsia:" then "Proteinuria is required for
@@ -250,24 +256,17 @@ const Quiz = (() => {
               ${q.options.map((opt, i) => optionHTML(q, i, opt)).join('')}
             </div>
             <div id="q-feedback"></div>
-            <div id="q-note"></div>
           </main>
 
           ${navigatorHTML()}
         </div>
 
         <footer class="quiz-foot">
-          <button class="btn btn-ghost" id="quiz-prev" ${index === 0 ? 'disabled' : ''}>← Previous</button>
-          <div class="quiz-foot-mid">
-            ${mode === 'exam'
-              ? `<button class="btn btn-ghost btn-sm ${state.flags.has(index) ? 'flag-on' : ''}" id="quiz-flag">${state.flags.has(index) ? '⚑ Flagged' : '⚐ Flag'}</button>`
-              : `<span class="study-score" id="study-score"></span>`}
-            ${state.simulator ? `<button class="btn btn-ghost btn-sm ${state.flawed.has(index) ? 'flawed-on' : ''}" id="quiz-flawed" title="Exclude this question from your score if it's flawed or below standard">${state.flawed.has(index) ? '⚠ Excluded' : '⚠ Flawed'}</button>` : ''}
-            <button class="btn btn-ghost btn-sm ${hasNote ? 'note-on' : ''}" id="quiz-note">${hasNote ? '🗒 Note ✓' : '🗒 Note'}</button>
-          </div>
+          <button class="btn btn-ghost" id="quiz-prev" ${index === 0 ? 'disabled' : ''}>Previous</button>
+          <div class="quiz-foot-mid">${mode === 'study' ? '<span class="study-score" id="study-score"></span>' : ''}</div>
           ${index < total - 1
-            ? `<button class="btn btn-primary" id="quiz-next">Next →</button>`
-            : `<button class="btn btn-gold" id="quiz-submit">${mode === 'study' ? 'Finish & see summary' : 'Submit paper'}</button>`}
+            ? `<button class="btn btn-primary" id="quiz-next">Next question</button>`
+            : `<button class="btn btn-primary" id="quiz-submit">${mode === 'study' ? 'Finish and see your score' : 'Submit paper'}</button>`}
         </footer>
       </div>`;
 
@@ -297,6 +296,10 @@ const Quiz = (() => {
 
     if (state.mode === 'study') updateStudyScore();
     if (state.revealed[index]) showFeedback();
+    /* On a phone the list is one strip above the question: bring the current
+       number into it. Sideways only — scrollIntoView would move the page. */
+    const strip = state.container.querySelector('.palette-grid'), cur = strip?.querySelector('.current');
+    if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2;
     FX.questionSwap(state.container.querySelector('#quiz-question'), 1);
   }
 
@@ -313,18 +316,28 @@ const Quiz = (() => {
        is just answering, with an extra step and no record of it, so the
        scissors are not offered on a true/false statement. */
     const canStrike = q.kind !== 'TF';
-    const mark = revealed ? (i === q.answer ? '<span class="opt-mark good">✓</span>' : (chosen ? '<span class="opt-mark bad">✗</span>' : '')) : '';
+    const mark = revealed ? (i === q.answer ? `<span class="opt-mark good">${Icon.svg('check')}</span>` : (chosen ? `<span class="opt-mark bad">${Icon.svg('cross')}</span>` : '')) : '';
     // CBT elimination: strike out options you've ruled out (exam mode only)
     const strike = (!revealed && state.mode === 'exam' && canStrike)
-      ? `<span class="q-strikebtn" data-strike="${i}" title="${struck ? 'Un-strike' : 'Strike out this option (elimination)'}" role="button">✂</span>` : '';
+      ? `<span class="q-strikebtn" data-strike="${i}" title="${struck ? 'Un-strike' : 'Strike out this option (elimination)'}" role="button">${Icon.svg('strike')}</span>` : '';
     return `<button class="${cls}" data-idx="${i}" ${revealed ? 'disabled' : ''}>${letter}<span class="q-text">${esc(opt)}</span>${mark}${strike}</button>`;
+  }
+
+  const answeredWords = () => `${state.answers.filter(a => a !== null).length} answered`;
+  /* The count and the bar, wherever an answer lands. Study mode used to
+     move neither until the next question was drawn. */
+  function paintProgress() {
+    const done = state.answers.filter(a => a !== null).length;
+    const bar = state.container.querySelector('.quiz-progressbar span'), n = state.container.querySelector('#nav-answered');
+    if (bar) bar.style.width = (done / state.questions.length) * 100 + '%';
+    if (n) n.textContent = answeredWords();
   }
 
   function navigatorHTML() {
     return `
       <aside class="quiz-side">
         <div class="palette-card">
-          <h4>Navigator</h4>
+          <h2>Questions <span id="nav-answered">${answeredWords()}</span></h2>
           <div class="palette-grid">
             ${state.questions.map((_, i) => {
               const studyDone = state.mode === 'study' && state.revealed[i];
@@ -386,10 +399,9 @@ const Quiz = (() => {
       state.container.querySelectorAll('.q-option').forEach((b, i) => b.classList.toggle('selected', i === idx));
       state.container.querySelector(`[data-goto="${state.index}"]`)?.classList.add('done');
       FX.pulse(state.container.querySelector('.q-option.selected'));
-      const answered = state.answers.filter(a => a !== null).length;
-      state.container.querySelector('.quiz-progressbar span').style.width = (answered / state.questions.length) * 100 + '%';
       if (state.index < state.questions.length - 1) setTimeout(() => { if (state && state.answers[state.index] === idx) go(1); }, 300);
     }
+    paintProgress();
     autosave();
   }
 
@@ -400,10 +412,10 @@ const Quiz = (() => {
     const box = state.container.querySelector('#q-feedback');
     box.innerHTML = `
       <div class="feedback ${isCorrect ? 'fb-correct' : 'fb-wrong'}">
-        <p class="fb-verdict">${isCorrect ? '✓ Correct' : '✗ Not quite'} — answer is
+        <p class="fb-verdict">${isCorrect ? 'Correct.' : 'Not quite.'} The answer is
           ${q.preLettered ? esc(q.options[q.answer]) : LETTERS[q.answer] + '. ' + esc(q.options[q.answer])}</p>
         ${q.rationale ? `<p class="fb-rationale">${esc(q.rationale)}</p>` : ''}
-        ${q.hook ? `<p class="fb-hook">💡 ${esc(q.hook)}</p>` : ''}
+        ${q.hook ? `<p class="fb-hook"><strong>Hook:</strong> ${esc(q.hook)}</p>` : ''}
         ${q.reference ? `<p class="fb-ref">§ ${esc(q.reference)}</p>` : ''}
         <div class="qedit-slot"></div>
         <div class="ai-slot" id="ai-slot"></div>

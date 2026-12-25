@@ -36,7 +36,7 @@ say('the panel has its own route', /\^#\\\/editor\(\?:\\\/\(flagged\|review\)\)\
 say('  and the old address still goes somewhere',
   /\^#\\\/peer\$[\s\S]{0,120}editor\/flagged/.test(app));
 say('the nav link is drawn only for an editor',
-  /\$\{isEd \? `<a href="#\/editor"/.test(app));
+  /\$\{isEd \? [^\n]*link\('#\/editor'/.test(app) && (app.match(/link\('#\/editor'/g) || []).length === 1);
 /* The roles nest: an owner who could not reach the editor panel would be
    locked out of their own bank. */
 say('  and an admin counts as one', /user\.isEditor \|\| isDev/.test(app));

@@ -494,19 +494,19 @@ const Simulator = (() => {
     return `
       <div class="sim-modes sim-modes-3" data-animate>
         <a class="sim-mode-card ${active === 'mock' ? 'active' : ''}" href="#/simulator">
-          <span class="sim-mode-ico">🎯</span>
+          ${Icon.tile('target', 'violet')}
           <span class="sim-mode-name">Mock papers</span>
-          <span class="sim-mode-desc">Blueprint-shaped 30+30 daily mock, adapted to your performance.</span>
+          <span class="sim-mode-desc">A daily mock shaped like the exam and fitted to your weak topics.</span>
         </a>
         <a class="sim-mode-card ${active === 'design' ? 'active' : ''}" href="#/simulator/design">
-          <span class="sim-mode-ico">🎨</span>
+          ${Icon.tile('pen', 'blue')}
           <span class="sim-mode-name">Design a paper</span>
-          <span class="sim-mode-desc">Pick your topics and exact SBA/EMQ counts — the bank is AI-tagged, so search is precise.</span>
+          <span class="sim-mode-desc">Pick your topics and how many SBA and EMQ questions you want.</span>
         </a>
         <a class="sim-mode-card ${active === 'search' ? 'active' : ''}" href="#/simulator/search">
-          <span class="sim-mode-ico">🔎</span>
+          ${Icon.tile('search', 'green')}
           <span class="sim-mode-name">Advanced search</span>
-          <span class="sim-mode-desc">A database-style query builder — AND / OR / NOT — to pinpoint questions and collect them into a paper.</span>
+          <span class="sim-mode-desc">Combine words with AND, OR and NOT, then make a paper from what you find.</span>
         </a>
       </div>`;
   }
@@ -1092,9 +1092,9 @@ const Simulator = (() => {
             <span class="hm-kind">${c.kind}</span>
           </div>`).join('')}</div>
         <div class="palette-legend hm-legend">
-          <span><i class="dot" style="background:#e05263"></i>&lt;50%</span>
+          <span><i class="dot" style="background:var(--bad)"></i>&lt;50%</span>
           <span><i class="dot" style="background:#e8a33d"></i>50–69%</span>
-          <span><i class="dot" style="background:#34d399"></i>≥70%</span>
+          <span><i class="dot" style="background:var(--good)"></i>≥70%</span>
           <span><i class="dot" style="background:#3a405e"></i>Untested</span>
         </div>
       </div>`;
@@ -1603,7 +1603,7 @@ const Simulator = (() => {
     const bars = bins.map((n, i) => {
       const h = Math.round((n / maxBin) * (H - 30));
       const mine = Math.min(9, Math.floor(mock.percent / 10)) === i;
-      return `<rect x="${i * bw + 3}" y="${H - 18 - h}" width="${bw - 6}" height="${h}" rx="3" fill="${mine ? '#f4c95d' : '#3a4a7a'}"/>` +
+      return `<rect x="${i * bw + 3}" y="${H - 18 - h}" width="${bw - 6}" height="${h}" rx="3" fill="${mine ? 'var(--teal)' : 'rgba(var(--edge-rgb), .22)'}"/>` +
         `<text x="${i * bw + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="9" fill="#8a92ad">${i * 10}</text>`;
     }).join('');
     host.innerHTML = `
@@ -1671,16 +1671,16 @@ const Simulator = (() => {
       return `
         <article class="review-item ${d.excluded ? 'r-excluded' : d.isCorrect ? 'r-correct' : 'r-wrong'}" data-animate>
           <header class="review-item-head">
-            <span class="r-badge">${d.excluded ? '⚠' : d.isCorrect ? '✓' : '✗'}</span>
+            <span class="r-badge">${Icon.svg(d.excluded ? 'warn' : d.isCorrect ? 'check' : 'cross')}</span>
             <span class="r-num">Q${i + 1} · <span class="chip chip-${q.kind.toLowerCase()}">${q.kind}</span>${q.bucket ? ' · ' + esc(q.bucket) : ''}${d.excluded ? ' · excluded' : ''}</span>
           </header>
           ${q.kind === 'EMQ' && q.theme ? `<p class="q-lead"><strong>${esc(q.theme)}</strong>${q.instruction ? ' — ' + esc(q.instruction) : ''}</p>` : ''}
           <p class="q-stem">${esc(q.stem)}</p>
           ${q.lead ? `<p class="q-lead">${esc(q.lead)}</p>` : ''}
-          <p class="r-line ${d.isCorrect ? 'good' : 'bad'}">${d.chosen == null ? '<span class="bad">Not answered.</span>' : 'Your answer: ' + esc(chosen)}</p>
-          ${!d.isCorrect ? `<p class="r-line good">Correct: ${L}${esc(q.options[q.answer])}</p>` : ''}
+          <p class="r-line ${d.isCorrect ? 'good' : 'bad'}">${d.chosen == null ? 'Not answered' : '<b>Your answer</b> ' + esc(chosen)}</p>
+          ${!d.isCorrect ? `<p class="r-line good"><b>Correct answer</b> ${L}${esc(q.options[q.answer])}</p>` : ''}
           ${q.rationale ? `<p class="r-expl">${esc(q.rationale)}</p>` : ''}
-          ${q.hook ? `<p class="r-hook">💡 ${esc(q.hook)}</p>` : ''}
+          ${q.hook ? `<p class="r-hook"><strong>Hook:</strong> ${esc(q.hook)}</p>` : ''}
           <div class="qedit-slot" data-qk="${esc(d.qkey)}"></div>
           <div class="ai-slot" data-ai="${i}"></div>
         </article>`;

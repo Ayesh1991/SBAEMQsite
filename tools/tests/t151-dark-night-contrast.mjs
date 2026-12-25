@@ -11,15 +11,16 @@
    - Dimming with opacity (planned AI features, a disabled reset, "Drive
      off") failed on black too, not only on white.
    - The library's chapter cards washed the heading's corner in the
-     chapter colour at 35%, which put the grey subtitle at 3.1:1.
+     chapter colour at 35%, which put the grey subtitle at 3.1:1. (v153
+     took the wash away altogether.)
 
    §1 runs the audit on dark and night and fails on any text below AA.
       Phone width found nothing that desktop didn't in every run so far,
       so only t150's light check pays for both widths.
    §2 the order of the greys survives (ink > ink-2 > ink-3), so raising
       them did not flatten the hierarchy, and night stays the dimmest.
-   §3 the chapter edge keeps its full colour; only the wash behind the
-      text is lighter.
+   §3 nothing is washed behind a chapter's heading, and no text is dimmed
+      with opacity.
    §4 the stamps. */
 import { readFileSync } from 'node:fs';
 import { audit } from '../contrast-audit.mjs';
@@ -31,9 +32,10 @@ const sec = t => console.log('\n======== ' + t + ' ========');
 /* ---------------------------------------------------------------- */
 sec('1. DARK AND NIGHT ARE READABLE (WCAG AA, every screen)');
 for (const theme of ['dark', 'night']) {
-  const { results, errors } = await audit({ theme, base: B, width: 1300 });
+  const { results, errors, broken } = await audit({ theme, base: B, width: 1300 });
   say(`${theme}: no text below AA`, results.length === 0, results.length + ' failing');
   results.slice(0, 15).forEach(r => console.log(`      ${r.ratio}/${r.need}  ${r.what}  ${r.fg} on ${r.bg}  "${r.text}"  ${r.route}`));
+  say(`  every screen really opened, in this theme`, broken.length === 0, broken.join(' | '));
   say(`  and no screen threw`, errors.length === 0, errors.slice(0, 3).join(' | '));
 }
 
@@ -60,11 +62,9 @@ say('night is still dimmer than dark', L(nightTok('ink-3')) < L(darkTok('ink-3')
   `ink-3 ${nightTok('ink-3')} vs ${darkTok('ink-3')}`);
 
 /* ---------------------------------------------------------------- */
-sec('3. THE CHAPTER EDGE KEEPS ITS COLOUR');
+sec('3. NO WASH BEHIND A HEADING, NO TEXT DIMMED');
 const app = readFileSync('js/app.js', 'utf8');
-say('the wash behind the heading is its own, lighter variable', /--chapter-wash:\$\{m\.glow\.replace\([^)]*\)[^}]*'0\.2\)'\)\}/.test(app));
-say('  and the card\'s corner uses it', /radial-gradient\([^;]*var\(--chapter-wash, var\(--chapter-glow\)\)/.test(css));
-say('  while the 4px edge keeps the full colour', /\.chapter::before\s*\{[^}]*background:\s*var\(--chapter-glow\)/.test(css));
+say('a chapter heading sits on the plain card', !/--chapter-(wash|glow)/.test(css) && !/--chapter-(wash|glow)/.test(app));
 say('no theme dims text with opacity any more',
   !/\.ai-feat-planned\s*\{\s*opacity:\s*\.55/.test(css.slice(css.lastIndexOf('v151'))) && /\n\.ai-feat-planned,\n\.dv-badge\.is-off,\n\.cov-card\.cov-none \{ opacity: 1; \}/.test(css));
 
@@ -72,8 +72,8 @@ say('no theme dims text with opacity any more',
 sec('4. STAMPS');
 const h = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '151', vs.join(', '));
-say('  the service worker agrees', /aureum-v151/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', vs.length === 1 && sw.includes("'aureum-v" + vs[0] + "'"));
 
 console.log('\nfails=' + fails);
 process.exit(fails ? 1 : 0);

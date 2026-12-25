@@ -1,8 +1,9 @@
 /* ============================================================
    charts.js — hand-rolled SVG charts (no chart library).
 
-   Palette validated for the dark surface #12152b:
-     series blue #3987e5 · status good #0ca30c · critical #d03b3b
+   Colours are the stylesheet's own tokens, so a chart follows the theme.
+     Until v152 they were the dark theme's hex values, and on paper the
+     number inside every ring was near-white on white.
    Marks: 2px lines, ≥8px hover targets, 4px rounded bar ends,
    2px surface gaps between fills, recessive grid, text in ink
    tokens (never the series colour). Single-series charts carry
@@ -11,15 +12,15 @@
 
 const Charts = (() => {
   const INK = {
-    primary: '#f4f5fb',
-    secondary: '#a7abc4',
-    muted: '#7c8099',
-    grid: '#262a45',
-    baseline: '#343956',
-    series: '#3987e5',
-    seriesSoft: 'rgba(57,135,229,0.16)',
-    good: '#0ca30c',
-    critical: '#d03b3b'
+    primary: 'var(--ink)',
+    secondary: 'var(--ink-2)',
+    muted: 'var(--ink-3)',
+    grid: 'rgba(var(--edge-rgb), .12)',
+    baseline: 'rgba(var(--edge-rgb), .26)',
+    series: 'var(--teal)',
+    seriesSoft: 'rgba(var(--teal-rgb), .16)',
+    good: 'var(--good)',
+    critical: 'var(--bad)'
   };
 
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -77,7 +78,7 @@ const Charts = (() => {
 
     points.forEach((p, i) => {
       svg.appendChild(el('circle', { cx: x(i), cy: y(p.percent), r: 3.5,
-        fill: INK.series, stroke: '#12152b', 'stroke-width': 2 }));
+        fill: INK.series, stroke: 'var(--surface)', 'stroke-width': 2 }));
       const hit = el('circle', { cx: x(i), cy: y(p.percent), r: 14, fill: 'transparent', class: 'chart-hit' });
       hit.addEventListener('pointerenter', () => {
         tip.innerHTML = `<strong>${p.percent}%</strong> · ${escapeHTML(p.title || '')}<br><span>${p.mode || ''} · ${fmtDate(p.date)}</span>`;
@@ -161,8 +162,8 @@ const Charts = (() => {
     num.textContent = percent === null ? '—' : percent + '%';
     svg.appendChild(num);
     const cap = el('text', { x: size / 2, y: size / 2 + 22, 'text-anchor': 'middle',
-      fill: INK.muted, 'font-size': 10, 'letter-spacing': '0.08em' });
-    cap.textContent = caption.toUpperCase();
+      fill: INK.muted, 'font-size': 12 });
+    cap.textContent = caption;
     svg.appendChild(cap);
 
     container.appendChild(svg);

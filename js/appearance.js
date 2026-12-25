@@ -27,8 +27,8 @@ const Appearance = (() => {
 
   const KEY = 'aureum.appearance';
   const THEMES = [
-    ['dark', '🌙', 'Dark', 'The signature deep-navy look'],
-    ['light', '☀️', 'Light', 'Bright, high-contrast daytime'],
+    ['light', '☀️', 'Light', 'Clean white, for the day'],
+    ['dark', '🌙', 'Dark', 'Deep navy, easy in the evening'],
     ['night', '🌌', 'Night', 'Dimmed OLED black for late study']
   ];
 
@@ -51,11 +51,11 @@ const Appearance = (() => {
      near-black and a near-white surface, so a choice cannot make the
      interface unreadable on either theme. */
   const SWATCHES = {
-    accent: ['#5eead4', '#34d399', '#38bdf8', '#a78bfa', '#f472b6', '#fb923c',
+    accent: ['#8f83ff', '#4b3fd6', '#5eead4', '#34d399', '#38bdf8', '#a78bfa', '#f472b6', '#fb923c',
       '#f4c95d', '#0d8f7d', '#1d5fd0', '#6d3ff0', '#c2410c', '#be185d'],
     ink: ['#f4f5fb', '#e2e8f0', '#cbd5e1', '#a7abc4', '#0f172a', '#1f2937',
       '#334155', '#48546b', '#fef3c7', '#dbeafe', '#dcfce7', '#fae8ff'],
-    bg: ['#0a0c18', '#12152b', '#181c38', '#05060c', '#111827', '#1c1917',
+    bg: ['#0e1030', '#181b45', '#20245a', '#05060f', '#111827', '#1c1917',
       '#ffffff', '#f8fafc', '#f4f6fa', '#eef1f7', '#fffbeb', '#f0fdf4'],
     line: ['rgba(255,255,255,.08)', 'rgba(255,255,255,.16)', 'rgba(255,255,255,.28)',
       'rgba(15,23,42,.08)', 'rgba(15,23,42,.16)', 'rgba(15,23,42,.30)']
@@ -64,7 +64,10 @@ const Appearance = (() => {
   const SCALES = [['xs', 'A', .9, 'Small'], ['sm', 'A', .96, 'Cosy'],
     ['md', 'A', 1, 'Default'], ['lg', 'A', 1.09, 'Large'], ['xl', 'A', 1.2, 'Largest']];
 
-  const DEFAULTS = { theme: 'dark', scale: 'md', energy: false, motion: false, colors: {} };
+  /* LIGHT IS THE DEFAULT since v152. `picked` records that a person chose
+     their theme; before it existed adopt() wrote the old default, dark, to
+     every device that signed in, so a stored 'dark' alone says nothing. */
+  const DEFAULTS = { theme: 'light', scale: 'md', energy: false, motion: false, colors: {} };
   let st = Object.assign({}, DEFAULTS);
   let saver = null;                       // set by app.js: pushes prefs to the account
   const listeners = [];
@@ -95,10 +98,18 @@ const Appearance = (() => {
     listeners.forEach(fn => { try { fn(st); } catch {} });
   }
 
+  const rgbOf = hex => /^#[0-9a-f]{6}$/i.test(hex || '')
+    ? [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) : null;
+  const inkOn = hex => {
+    const c = rgbOf(hex); if (!c) return '#fff';
+    const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > .18 ? '#12153a' : '#fff';
+  };
+
   /* ---------- apply ---------- */
   function apply() {
     const r = document.documentElement;
-    r.setAttribute('data-theme', THEMES.some(t => t[0] === st.theme) ? st.theme : 'dark');
+    r.setAttribute('data-theme', THEMES.some(t => t[0] === st.theme) ? st.theme : 'light');
     const sc = SCALES.find(s => s[0] === st.scale) || SCALES[2];
     r.style.setProperty('--ui-scale', sc[2]);
     TOKENS.forEach(t => {
@@ -107,23 +118,33 @@ const Appearance = (() => {
     });
     // the brand gradient is built from the two accents, so it must follow them
     if (st.colors.teal || st.colors.violet) {
-      r.style.setProperty('--grad', `linear-gradient(100deg, ${st.colors.teal || 'var(--teal)'}, ${st.colors.violet || 'var(--violet)'})`);
-    } else r.style.removeProperty('--grad');
+      const g = `linear-gradient(100deg, ${st.colors.teal || 'var(--teal)'}, ${st.colors.violet || 'var(--violet)'})`;
+      r.style.setProperty('--grad', g); r.style.setProperty('--grad-bar', g);
+      r.style.setProperty('--solid', st.colors.teal || 'var(--teal)');
+      /* The theme's gradient is deep and takes white. A chosen one may be
+         mint, so the text on it is decided by how bright it is. */
+      r.style.setProperty('--on-grad', st.colors.teal ? inkOn(st.colors.teal) : 'var(--on-accent)');
+    } else ['--grad', '--grad-bar', '--solid', '--on-grad'].forEach(p => r.style.removeProperty(p));
+    /* Tints are made from the -rgb twin of a token; it has to follow too. */
+    ['teal', 'violet', 'gold'].forEach(id => {
+      const c = rgbOf(st.colors[id]);
+      if (c) r.style.setProperty(`--${id}-rgb`, c.join(', ')); else r.style.removeProperty(`--${id}-rgb`);
+    });
     r.classList.toggle('energy-saving', !!st.energy);
     r.classList.toggle('reduce-motion', !!st.motion);
     try { ThreeBG.setEnergySaving?.(st.energy); } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', st.colors.bg
-      || (st.theme === 'light' ? '#f4f6fb' : st.theme === 'night' ? '#05060c' : '#0a0c18'));
+      || (st.theme === 'night' ? '#05060f' : st.theme === 'dark' ? '#0e1030' : '#f5f6fc'));
   }
 
   function init(save) { if (save) saver = save; load(); apply(); }
-  function set(patch) { Object.assign(st, patch); apply(); persist(); }
+  function set(patch) { Object.assign(st, patch); if (patch.theme) st.picked = true; apply(); persist(); }
   function setColor(id, value) {
     if (value) st.colors[id] = value; else delete st.colors[id];
     apply(); persist();
   }
-  function reset() { st = Object.assign({}, DEFAULTS, { theme: st.theme, colors: {} }); apply(); persist(); }
+  function reset() { st = Object.assign({}, DEFAULTS, { theme: st.theme, picked: st.picked, colors: {} }); apply(); persist(); }
   function state() { return JSON.parse(JSON.stringify(st)); }
   function onChange(fn) { listeners.push(fn); }
   /** Adopt the account's stored appearance (called once the user is known). */
@@ -133,6 +154,7 @@ const Appearance = (() => {
       { colors: Object.assign({}, prefs.appearance.colors) });
     else {
       if (prefs.theme) st.theme = prefs.theme;
+      else if (!st.picked) st.theme = DEFAULTS.theme;   // never chosen, on any device
       if (prefs.energySaving != null) st.energy = !!prefs.energySaving;
     }
     apply();

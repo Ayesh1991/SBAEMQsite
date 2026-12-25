@@ -1359,6 +1359,61 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v153 — The candidate's pages (redesign, stage 3 of 4)
+
+Landing, dashboard, library, paper, question, results, OSCE bank and
+flashcards, redrawn on v152's foundation. The rules underneath — question
+keys, marks, sessions, course scoping — are untouched.
+
+- **The dashboard opens with what to do next**: the set left half done, by
+  name, with a Resume button. It reads sessions through `myPapers(true)`,
+  so a set from another course is never offered.
+- **The question screen** has one header, the tools beside the question,
+  and the list of questions as a strip on a phone, with Next always in
+  reach. Study mode now counts an answer when it is given; it used to
+  wait for the next question.
+- **A passed exam date is not a countdown.** The site's own default date
+  had gone by, so every newcomer was told their exam was weeks ago.
+- **The paper page no longer offers a "fresh questions" sitting as the
+  full deck's Resume.** They are two sessions.
+- **T/F attempts count** towards a paper's best score in the library.
+- **Icons are drawn, in `js/icon.js`**, not emoji, which bring their own
+  colours and differ on every phone.
+- **Station cards were centred by accident.** A removed recall screen had
+  left a second `.os-card` rule behind, and the later one won.
+- **The contrast audit now opens answered questions**, a T/F list and a
+  dashboard with history. It had only ever seen untouched ones.
+
+Still to come: the Editor and Developer areas (4). The inner OSCE pages
+(station, live run, result), essays, cases and Studio have the new colours
+and controls from v152 but not a new layout.
+
+## v152 — The new shell (redesign, stage 2 of 4: the foundation)
+
+The mechanism was right and the look was not: a serif, gold-on-navy site
+that read as a personal project. The redesign replaces the look on top of
+the same app, in stages. This one changes no feature.
+
+- **Violet to blue**, one typeface (Plus Jakarta Sans), white cards with
+  soft shadows, sentence-case labels instead of spaced capitals.
+- **A sidebar** from 1024px; below that a top bar and a **bottom menu**
+  (Home, Theory, OSCE, Cards, More). One list of links drives all of it.
+  The bottom menu goes away while something is being sat.
+- **Light is the default.** The app used to write its own default, dark,
+  to every device that signed in, so a stored "dark" proved nothing. An
+  account that has chosen a theme keeps it; one that never did gets light.
+- **One palette per theme, at the top of the stylesheet.** Five blocks
+  layered over each other became three. Hundreds of rules that wrote the
+  dark theme's colours as literals now use tokens.
+- **Charts follow the theme.** Ring and axis text was near-white on white
+  in light, and the audit skipped SVG, so nothing said so.
+- **The contrast audit was passing pages it had not opened.** The seeded
+  paper was hidden by the cached catalogue, so the paper, question and
+  review pages were measured as an error page. It now fails on a page
+  that did not open or drew the wrong theme, and `t152` breaks a colour on
+  purpose to prove it can fail.
+- The moving background runs on the landing page only.
+
 ## v151 — Dark and night, held to AA the same way
 
 The audit on the other two themes found 31 failures in dark and 67 in night:

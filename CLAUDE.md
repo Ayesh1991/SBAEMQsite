@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 58 `<script>` tags in a
+exactly as they are committed; `index.html` loads 59 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -29,9 +29,8 @@ are the only server code, Supabase is the database.
    function added to one and not the other works in testing and throws in
    production, or the reverse. The tests assert the lists match.
 
-3. **The version stamp is in three places.** `index.html` (`?v=N`, 54
-   occurrences — the suite checks they all agree, so the number itself is
-   not load-bearing), `sw.js` (`VERSION = 'aureum-vN'`), and the newest test
+3. **The version stamp is in three places.** `index.html` (`?v=N`; the
+   suite checks they all agree), `sw.js` (`VERSION = 'aureum-vN'`), and the newest test
    file. Bump all three together — see `/release`.
 
 4. **A filter in the browser is never the security.** Row-level security in
@@ -360,23 +359,49 @@ write `{ text, marks }`.
   checks it against Node's. Don't touch it without that.
 - Setup and sandbox testing: `docs/PAYMENTS-SETUP.md`.
 
-## Colour contrast (v150–v151)
+## The shell and the colours (v150–v152)
 
-- **Every theme is held to WCAG AA by measurement.** `tools/contrast-audit.mjs`
-  walks every screen. t150 (light) and t151 (dark, night) fail if any text
-  drops below 4.5:1 (3:1 for large text). Run it after touching a colour:
-  `node tools/contrast-audit.mjs light|dark|night`.
-- **Measure a grey against the lightest surface it sits on**, not the
-  page. `--ink-3` passed on the dark page and failed on every card (v151).
-- **Never write a text colour as a hex literal.** Use a token (`--good`,
-  `--bad`, `--amber`, `--teal`, `--gold`, `--ink-3`…). A literal is the
-  dark theme's colour forever — that is how 83 of them escaped light.
-  A new token needs its dark value in `:root` and its light value in the
-  v150 block at the end of `css/styles.css` (dark/night overrides: v151 block).
-- **Don't dim text with `opacity`.** It fails on black and on white.
-  Use the secondary ink.
-- Text on a filled accent is `#fff` in light; the dark theme's near-black
-  only works on its bright accents.
+- **The palettes are the three blocks at the top of `css/styles.css`** —
+  `:root` (dark), `light`, `night` — and nowhere else. A new colour token
+  goes in all three; t150 §2 checks. The names are history: `--teal` is
+  THE ACCENT (violet now), `--violet` the second accent (blue), `--gold`
+  the warm highlight (orange). Don't rename them: saved Appearance colours
+  use them.
+- **Never write a colour as a literal** in a component. Text is a token;
+  a tint is `rgba(var(--teal-rgb), .12)`; a faint border or fill is
+  `--edge-rgb`, never `rgba(255,255,255,.08)`, which vanishes in light.
+  Text on `--grad`/`--solid` is `--on-grad`; on a bright accent fill,
+  `--on-accent`; on a fixed deep gradient, `#fff`. The paper reader, print
+  sheets and the ad player are deliberately fixed-colour.
+- **Every theme is held to WCAG AA by measurement.** `node
+  tools/contrast-audit.mjs light|dark|night [width]`. Measure a grey
+  against the lightest surface it sits on. Don't dim text with `opacity`.
+  The audit also fails on a page that did not open or drew the wrong
+  theme (it once passed both); never remove that, or t152 §6, which
+  proves it can fail.
+- **One list of links, three shapes.** `renderNav` writes `#nav-links`;
+  the stylesheet makes it a sidebar (≥1024px), a sheet (below), or a
+  sign-in button. `#tabbar` is the phone's bottom menu and must hold
+  nothing that list lacks. `body.nav-focus` hides it while something is
+  being sat; add a new sitting route to that regex.
+- **Anything fixed or sticky measures from `--side-w`, `--top-h` and
+  `--dock-b`**, never a literal, or it lands under the menu.
+- **Light is the default theme.** `picked` marks a real choice. A stored
+  `aureum.theme` alone is not one: old versions wrote their default there.
+
+## The candidate's pages (v153)
+
+- **An icon is `Icon.svg('name')`** (`js/icon.js`), never an emoji or a
+  glyph. An unknown name draws the "more" bars; t153 §8 catches it.
+- **"Carry on" is `unfinishedSet()`** in `js/app.js`. It must read
+  `Data.myPapers(true)`, or it offers a set from another course. A
+  `:fresh` session is its own sitting, never the full deck's Resume.
+- **`.quiz-foot` is fixed to the bottom on a phone** and raises
+  `--dock-b`. Anything floating follows that variable.
+- **One rule per component name.** `.os-card` had two, 750 lines apart,
+  and the later one silently won. Grep the stylesheet before naming.
+- **The exam date goes through `paintDays`/`examWords`**: a date gone by
+  shows no number.
 
 ## Adding a console section
 
@@ -393,7 +418,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 52 files, summarised
+npm test                                       # all 54 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -438,6 +463,7 @@ and must never appear in the repo.
 | Both backends + RLS-facing calls | `js/backend.js` |
 | Developer console (all sections) | `js/dev-console.js` |
 | Papers, syllabus, flatten/validate | `js/data.js` |
+| Icons | `js/icon.js` |
 | Sitting a paper | `js/quiz.js` |
 | The rapid T/F reader | `js/rapid.js` |
 | Adaptive mocks | `js/simulator.js`, `js/blueprint.js` |
