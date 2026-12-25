@@ -506,7 +506,7 @@
           <section class="lp-hero">
             <div class="lp-say">
               <h1 class="hero-title"><span class="line">Train like it's</span> <span class="line">exam day.</span></h1>
-              <p class="hero-sub">Practice for Registrars and Senior Registrars sitting the
+              <p class="hero-sub">Practice for Registrars preparing for the
                 <strong>${esc(cfg.exam.name)}</strong>. Every answer comes with its reason and a hook to remember it by.</p>
               <div class="hero-cta">
                 ${user
@@ -515,7 +515,10 @@
                   : `<a class="btn btn-primary btn-lg" href="#/auth">Create your profile</a>
                      <a class="btn btn-ghost btn-lg" href="#/auth">Sign in</a>`}
               </div>
-              <p class="lp-also">Also useful for MRCOG Part 2 and Part 3.</p>
+              <ul class="lp-also">
+                <li><strong>Senior Registrars</strong> who have passed the MD can use it for MRCOG Part 2 and Part 3.</li>
+                <li id="lp-mbbs"><strong>Final-year medical students:</strong> an MBBS course is being built. <span class="lp-soon">Coming soon</span></li>
+              </ul>
               <div class="countdown" id="countdown" data-days="${days}">
                 <span class="cd-number"><strong id="cd-num" ${days < 0 ? 'hidden' : ''}>0</strong> <span id="cd-words">${examWords(days)}</span></span>
                 <label class="cd-picker"><span class="cd-picker-label">Exam date</span>
@@ -585,6 +588,8 @@
       try {
         await Course.load();
         const open = Course.live(), host = document.getElementById('lp-courses');
+        /* "Coming soon" stops being true the day the course is opened. */
+        if (open.some(t => t.stage === 'mbbs-final')) document.getElementById('lp-mbbs')?.remove();
         if (!host || !open.length) return;
         host.innerHTML = `<div class="lp-courses-in">
           <div class="lp-inside-say"><h2>Pick your course</h2>
@@ -1170,17 +1175,16 @@
           <div class="dash-main">
             <div class="card dc-trend" data-animate>
               <h2 class="card-title">${trendTitle}</h2>
-              ${series.length > 1 ? `<p class="muted card-sub">Your last ${series.length} sets, oldest first</p>` : ''}
               <div class="chart-host" id="chart-trend"></div>
             </div>
             <div class="card dc-recent" data-animate><h2 class="card-title">Recent sets</h2><div id="recent-list"></div></div>
             <div class="card dc-cats" data-animate>
               <h2 class="card-title">Accuracy by subject</h2>
               ${cats.length ? cats.slice(0, 6).map(c => `
-                <div class="readiness-part" title="${c.correct} of ${c.total} correct">
-                  <span class="readiness-label">${esc(c.label)}</span><span class="readiness-val">${c.percent}%</span>
-                  <div class="readiness-bar"><span style="width:${c.percent}%"></span></div>
-                </div>`).join('') : '<p class="muted">Appears once you finish a set.</p>'}
+                <div class="readiness-part">
+                  <span class="readiness-label">${esc(c.label)} <small>${c.correct} of ${c.total}</small></span><span class="readiness-val">${c.percent}%</span>
+                  <div class="readiness-bar has-pass"><span style="width:${c.percent}%"></span></div>
+                </div>`).join('') + '<p class="cx-key"><span><i class="is-tick"></i>Pass mark, 70%</span></p>' : '<p class="muted">Appears once you finish a set.</p>'}
             </div>
           </div>
           <div class="dash-rail">
@@ -1225,6 +1229,7 @@
           </div>
         </div>
 
+        <div id="dash-days"></div>
         <div id="dash-mocks"></div>
         <div id="dash-osce"></div>
       </section>`;
@@ -1238,7 +1243,9 @@
     paintDays(document.getElementById('exam-days'), days);
     FX.fillBar(document.getElementById('level-fill'), tier.progress);
     if (ready) Charts.ring(document.getElementById('ring-ready'), ready.score, 'Ready');
-    Charts.scoreTrend(document.getElementById('chart-trend'), series);
+    Charts.timeline(document.getElementById('chart-trend'), Progression.scoreSeries(progress, 500).map(p => ({
+      date: p.date, percent: p.percent, title: p.title || 'Untitled paper', note: kindLabel(p.mode), href: p.id ? '#/results/' + p.id : '' })),
+      { noun: 'set', empty: 'Finish two sets and your scores appear here.' });
     wireExamDate(document.getElementById('dash-exam-date'), document.getElementById('exam-days'), document.getElementById('exam-words'));
     document.getElementById('dash-search').addEventListener('submit', e => {
       e.preventDefault();
@@ -1246,63 +1253,16 @@
       location.hash = '#/library';
     });
 
-    /* OSCE progress, painted after the dashboard is already up — a slow read
-       must never hold back the page. Hidden entirely until there is at least
-       one marked station, so it is never an empty box. */
-    (async () => {
-      try {
-        const host = document.getElementById('dash-osce');
-        if (!host || typeof OSCE === 'undefined') return;
-        const rows = await OSCE.progress();
-        if (!rows.length) return;
-        const passes = rows.filter(r => r.pass).length;
-        const best = Math.max(...rows.map(r => r.percent));
-        const avg = Math.round(rows.reduce((n, r) => n + r.percent, 0) / rows.length);
-        const last5 = rows.slice(-5);
-        const trend = rows.length >= 4
-          ? Math.round(last5.reduce((n, r) => n + r.percent, 0) / last5.length
-              - rows.slice(0, Math.max(1, rows.length - 5)).reduce((n, r) => n + r.percent, 0) / Math.max(1, rows.length - 5))
-          : null;
-        host.innerHTML = `
-          <div class="card os-dash" data-animate>
-            <div class="es-inbox-head">
-              <h3 class="card-title">OSCE progress</h3>
-              <a class="link" href="#/osce">Open the stations</a>
-            </div>
-            <div class="os-dash-stats">
-              <div><strong>${rows.length}</strong><span>stations marked</span></div>
-              <div><strong class="${passes / rows.length >= .5 ? 'good' : 'bad'}">${passes}/${rows.length}</strong><span>at or above the pass mark</span></div>
-              <div><strong>${avg}%</strong><span>average</span></div>
-              <div><strong>${best}%</strong><span>best</span></div>
-              ${trend != null ? `<div><strong class="${trend >= 0 ? 'good' : 'bad'}">${trend >= 0 ? '+' : ''}${trend}</strong><span>last 5 vs before</span></div>` : ''}
-            </div>
-            <div class="os-dash-charts">
-              <div class="os-dash-c">
-                <span class="os-dash-k">Where your scores sit</span>
-                <div id="os-hist"></div>
-              </div>
-              <div class="os-dash-c">
-                <span class="os-dash-k">Station by station</span>
-                <div id="os-trend"></div>
-              </div>
-            </div>
-            <div class="os-dash-recent">
-              ${rows.slice(-6).reverse().map(r => `
-                <a class="os-dash-row ${r.pass ? 'is-pass' : 'is-fail'}" href="#/osce/result/${encodeURIComponent(r.id)}">
-                  <span class="os-dash-t">${esc(r.station)}</span>
-                  <span class="os-dash-b"><i style="width:${r.percent}%"></i></span>
-                  <span class="os-dash-p">${r.percent}%</span>
-                </a>`).join('')}
-            </div>
-          </div>`;
-        const passMark = rows.find(r => r.passMark != null && r.max)
-          ? Math.round((rows.find(r => r.passMark != null && r.max).passMark / rows.find(r => r.passMark != null && r.max).max) * 100) : 70;
-        Charts.histogram(document.getElementById('os-hist'), rows.map(r => r.percent), { passMark });
-        Charts.osceTrend(document.getElementById('os-trend'), rows, passMark);
-        FX.viewIn?.(host);
-      } catch { /* the dashboard is fine without it */ }
-    })();
-    renderMockChart(document.getElementById('dash-mocks'), user);
+    /* OSCE, mocks and the calendar are painted after the dashboard is already
+       up: a slow read must never hold back the page. Each is absent until
+       there is something to draw, so none is ever an empty box. */
+    const osceRows = (async () => { try { return typeof OSCE === 'undefined' ? [] : (await OSCE.progress()) || []; } catch { return []; } })();
+    const mockRows = (async () => { try { return ((await Backend.listMockResults()) || []).filter(m => m.percent != null); } catch { return []; } })();
+    osceRows.then(rows => { try { renderOsceProgress(document.getElementById('dash-osce'), rows); } catch (e) { console.warn('OSCE progress', e); } });
+    mockRows.then(rows => { try { renderMockProgress(document.getElementById('dash-mocks'), rows.filter(m => !m.custom)); } catch (e) { console.warn('mock progress', e); } });
+    Promise.all([osceRows, mockRows]).then(([os, mk]) => {
+      try { renderPracticeDays(document.getElementById('dash-days'), progress.attempts || [], mk, os); } catch (e) { console.warn('calendar', e); }
+    });
 
     const recent = (progress.attempts || []).slice(0, 6);
     document.getElementById('recent-list').innerHTML = recent.length ? `
@@ -1422,6 +1382,8 @@
       return { cat, paperN, topicN };
     });
     const liveCats = cats.filter(c => c.paperN > 0);
+    const placed = new Set(syllabus.categories.flatMap(c => c.sections.flatMap(x => x.topics.map(t => t.id))));
+    const adrift = isDev ? papers.filter(p => !placed.has(p.topicId)) : [];
 
     view.innerHTML = `
       <section class="page">
@@ -1493,6 +1455,14 @@
                 but no paper has been filed under any of its topics.</p>
             </div>` : ''}
           ${liveCats.map(({ cat, paperN, topicN }) => chapterCard(cat, paperN, topicN, byTopic, pStats)).join('')}
+          ${/* Counted in "All", drawn nowhere: a paper filed under a topic this
+                syllabus does not have. Only the developer can put that right,
+                so only the developer is shown it. */''}
+          ${isDev && cats.length && adrift.length ? `
+            <details class="card lib-adrift"><summary><span class="cs-title"><strong>${adrift.length} paper${adrift.length === 1 ? '' : 's'} with no place on this syllabus</strong>
+              <span class="muted">Candidates cannot find ${adrift.length === 1 ? 'it' : 'them'} here. Choose Move on the card's menu to give it a topic.</span></span>
+              <span class="cs-caret">${Icon.svg('chevron')}</span></summary>
+              <div class="paper-grid">${adrift.map(p => paperCard(p, pStats)).join('')}</div></details>` : ''}
           ${liveCats.length && cats.filter(c => c.paperN === 0).length ? `
             <p class="lib-empty muted">More categories unlock as papers are published:
               ${cats.filter(c => c.paperN === 0).map(c => esc(c.cat.title)).join(' · ')}.</p>` : ''}
@@ -1569,6 +1539,9 @@
       if (hits.length && typeof gsap !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         gsap.fromTo(results.querySelectorAll('.paper-card'), { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, stagger: 0.03, ease: 'power2.out', clearProps: 'transform' });
       }
+    });
+    if (isDev) SetAdmin.wire(view.querySelector('.page'), () => {
+      librarySearch = input.value; keepPlace(() => renderLibrary(user));
     });
     if (librarySearch) {
       input.value = librarySearch; librarySearch = '';
@@ -1753,7 +1726,10 @@
     const attempted = !!(sba || emq || tf);
     const topic = topicTitle && topicTitle.trim().toLowerCase() !== String(p.title).trim().toLowerCase() ? topicTitle : '';
     const m = catMeta(p.categoryId);
-    return `
+    /* The developer's button sits beside the link, never inside it: a button
+       in a link is one press with two meanings. Nobody else gets the wrapper. */
+    const dev = devOnly(window.__aureumUser);
+    const card = `
       <a class="paper-card" href="#/paper/${encodeURIComponent(p.id)}" style="--card-accent:${m.grad}">
         <div class="paper-badges">
           ${/* A paper of pure true/false has no SBA count to show, and a
@@ -1762,6 +1738,7 @@
           ${p.emq ? `<span class="chip chip-emq">EMQ ${p.emq}</span>` : ''}
           ${p.tf ? `<span class="chip chip-tf">T/F ${p.tf}</span>` : ''}
           ${(!p.sba && !p.emq && !p.tf) ? `<span class="chip chip-sba">SBA 0</span>` : ''}
+          ${dev && p.review_status && p.review_status !== 'published' ? '<span class="chip sa-chip">Not published</span>' : ''}
         </div>
         ${topic ? `<p class="paper-topic">${esc(topic)}</p>` : ''}
         <h4>${esc(p.title)}</h4>
@@ -1771,6 +1748,18 @@
           ${attempted ? `<span class="best">Best score</span>${scorePill(best)}` : `<span class="best">Not tried yet</span><span class="paper-go">Open</span>`}
         </div>
       </a>`;
+    return dev ? `<div class="paper-cell">${card}${SetAdmin.button('papers', p.id, p.title)}</div>` : card;
+  }
+
+  /* Draw a page again without losing the reader's place: the sections they
+     had open and how far down they were. For changes made from a panel over
+     the page, where landing back at the top would lose the card just moved. */
+  async function keepPlace(draw) {
+    const nameOf = d => d.dataset.keep || (d.closest('[data-cat]')?.dataset.cat || '') + (d.querySelector('summary')?.textContent || '').replace(/[\d\s]+/g, ' ');
+    const was = new Map([...view.querySelectorAll('details')].map(d => [nameOf(d), d.open])), y = window.scrollY;
+    await draw();
+    view.querySelectorAll('details').forEach(d => { const o = was.get(nameOf(d)); if (o != null) d.open = o; });
+    window.scrollTo(0, y);
   }
 
   /* ================= paper detail (choose kind + mode) ================= */
@@ -1817,6 +1806,7 @@
             ${paper.source || meta.source ? `<p class="muted tiny">${esc(paper.source || meta.source)}</p>` : ''}
             ${paper.description ? `<p class="paper-desc">${esc(paper.description)}</p>` : ''}
           </div>
+          ${devOnly(user) ? SetAdmin.button('papers', paperId, paper.topic || meta.title) : ''}
         </header>
 
         <div class="run-grid">
@@ -1826,6 +1816,8 @@
         </div>
         <p class="muted mode-note">A half-finished paper is saved as you go. Come back here to carry on.</p>
       </section>`;
+
+    if (devOnly(user)) SetAdmin.wire(view.querySelector('.page'), () => renderPaper(paperId, user).catch(() => { location.hash = '#/library'; }));
 
     // "skip seen" toggle → point this card's runs at the unseen-only route
     view.querySelectorAll('[data-fresh]').forEach(cb => cb.addEventListener('change', () => {
@@ -2656,58 +2648,95 @@
     host.querySelector('#aiu-bill').addEventListener('click', () => Billing.openBillModal(user, myRows, sharedCtx));
   }
 
-  /* ================= dashboard: mock exam trajectory ================= */
+  /* ================= dashboard: mocks, OSCE and the calendar ================= */
 
-  // Futuristic mock-paper chart: neon bars per mock (band-coloured), a
-  // glowing trend line, the 70% pass line, and XP-per-mock markers.
-  async function renderMockChart(host, user) {
-    if (!host) return;
-    let mocks = [];
-    try { mocks = ((await Backend.listMockResults()) || []).filter(m => !m.custom); } catch { mocks = []; }
-    if (!mocks.length) { host.innerHTML = ''; return; }
-    const series = mocks.slice().reverse();          // oldest → newest
-    const shown = series.slice(-14);                 // last 14 mocks
-    const W = 720, H = 220, PAD = 34, bw = (W - PAD * 2) / Math.max(shown.length, 6);
-    const y = p => H - 30 - (p / 100) * (H - 60);
-    const bandCol = p => p >= 70 ? 'var(--good)' : p >= 50 ? 'var(--amber)' : 'var(--bad)';
-    const bars = shown.map((m, i) => {
-      const x = PAD + i * bw + bw * 0.18, w = bw * 0.64, h = (H - 30) - y(m.percent);
-      return `<rect x="${x}" y="${y(m.percent)}" width="${w}" height="${Math.max(2, h)}" rx="4"
-        fill="url(#mg${m.percent >= 70 ? 'G' : m.percent >= 50 ? 'A' : 'R'})" opacity="0.92">
-        <title>Mock ${i + 1 + Math.max(0, series.length - 14)} · ${m.percent}% · ${new Date(m.date).toLocaleDateString()}${m.xpGained ? ' · +' + m.xpGained + ' XP' : ''}</title></rect>` +
-        `<text x="${x + w / 2}" y="${y(m.percent) - 6}" text-anchor="middle" font-size="10" fill="${bandCol(m.percent)}">${m.percent}</text>`;
-    }).join('');
-    const pts = shown.map((m, i) => `${PAD + i * bw + bw / 2},${y(m.percent)}`).join(' ');
-    const avg = Math.round(shown.reduce((s, m) => s + m.percent, 0) / shown.length);
-    const best = Math.max(...shown.map(m => m.percent));
-    const xpTotal = series.reduce((s, m) => s + (m.xpGained || 0), 0);
+  const meanOf = list => list.length ? Math.round(list.reduce((n, x) => n + x, 0) / list.length) : 0;
+  /* A row of figures over a chart. `delta` is points gained or lost, said in
+     words beside an arrow, so it never rests on the colour alone. */
+  const figure = (n, label, delta) => `<div><strong>${n}</strong><span>${label}</span>${delta == null ? '' :
+    `<em class="${delta > 0 ? 'good' : delta < 0 ? 'bad' : ''}">${delta ? Icon.svg(delta > 0 ? 'up' : 'down') : ''}${
+      delta > 0 ? `up ${delta} points` : delta < 0 ? `down ${-delta} points` : 'no change'}</em>`}</div>`;
+  /* The last five against the five before them. All of history as the other
+     half would call anybody who has improved once "rising" for ever. */
+  const lately = list => list.length < 6 ? null : meanOf(list.slice(-5)) - meanOf(list.slice(-10, -5));
+
+  function renderMockProgress(host, mocks) {
+    if (!host || !mocks.length) return;
+    const list = mocks.slice().reverse(), pc = list.map(m => m.percent);
+    const xp = list.reduce((n, m) => n + (m.xpGained || 0), 0);
     host.innerHTML = `
-      <div class="card mock-chart-card" data-animate>
-        <div class="mock-chart-head">
-          <h3 class="card-title">Mock exam trajectory</h3>
-          <div class="mock-chart-stats">
-            <span><strong>${series.length}</strong> mocks</span>
-            <span>avg <strong class="${avg >= 70 ? 'good' : ''}">${avg}%</strong></span>
-            <span>best <strong class="good">${best}%</strong></span>
-            ${xpTotal ? `<span><strong class="dev-cost">+${xpTotal}</strong> XP earned</span>` : ''}
-          </div>
+      <div class="card prog-card" data-animate>
+        <div class="prog-head"><div><h2 class="card-title">Mock exams</h2>
+          <p class="muted">Every full mock you have finished on this course.</p></div>
+          <a class="link" href="#/simulator">Open the simulator</a></div>
+        <div class="figures">
+          ${figure(list.length, list.length === 1 ? 'mock finished' : 'mocks finished')}
+          ${figure(meanOf(pc.slice(-5)) + '%', pc.length > 5 ? 'average of the last 5' : 'average', lately(pc))}
+          ${figure(Math.max(...pc) + '%', 'best score')}
+          ${figure(`${pc.filter(p => p >= 70).length} of ${pc.length}`, 'at or above 70%')}
+          ${xp ? figure('+' + xp.toLocaleString(), 'XP earned') : ''}
         </div>
-        <svg class="mock-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mock scores over time">
-          <defs>
-            <linearGradient id="mgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#0d9468"/></linearGradient>
-            <linearGradient id="mgA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4c95d"/><stop offset="1" stop-color="#b57b1e"/></linearGradient>
-            <linearGradient id="mgR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e05263"/><stop offset="1" stop-color="#8f2836"/></linearGradient>
-          </defs>
-          ${[0, 25, 50, 75, 100].map(g => `<line x1="${PAD}" y1="${y(g)}" x2="${W - PAD}" y2="${y(g)}" stroke="var(--hairline)"/>` +
-            `<text x="${PAD - 8}" y="${y(g) + 3}" text-anchor="end" font-size="9" fill="var(--ink-3)">${g}</text>`).join('')}
-          <line x1="${PAD}" y1="${y(70)}" x2="${W - PAD}" y2="${y(70)}" stroke="var(--good)" stroke-dasharray="6 5" opacity=".55"/>
-          <text x="${W - PAD}" y="${y(70) - 5}" text-anchor="end" font-size="9" fill="var(--good)">PASS 70%</text>
-          ${bars}
-          ${shown.length > 1 ? `<polyline points="${pts}" fill="none" stroke="var(--blue)" stroke-width="2"/>` : ''}
-          ${shown.map((m, i) => `<circle cx="${PAD + i * bw + bw / 2}" cy="${y(m.percent)}" r="3" fill="var(--blue)"/>`).join('')}
-        </svg>
-        <p class="tiny muted">Every completed mock also pays into your Total XP (10 XP per correct answer). Designed papers are charted separately in the simulator.</p>
+        <div id="mock-line"></div>
       </div>`;
+    Charts.timeline(host.querySelector('#mock-line'), list.map((m, i) => ({ date: m.date, percent: m.percent, title: m.title || `Mock ${i + 1}` })),
+      { noun: 'mock', empty: 'Finish one more mock and your line appears here.' });
+    FX.viewIn?.(host);
+  }
+
+  function renderOsceProgress(host, rows) {
+    if (!host || !rows.length) return;
+    const pc = rows.map(r => r.percent), marked = rows.find(r => r.passMark != null && r.max);
+    const pass = marked ? Math.round(marked.passMark / marked.max * 100) : 70;
+    /* A station sat three times is one station: what matters is how it went
+       last. Anything whose latest try fell short is worth another go. */
+    const last = new Map(); rows.forEach(r => last.set(r.station, r));
+    const again = [...last.values()].filter(r => !r.pass).sort((a, b) => a.percent - b.percent).slice(0, 5);
+    const line = r => `
+      <a class="st-row" href="#/osce/result/${encodeURIComponent(r.id)}">
+        <span class="st-name">${esc(r.station)}</span>${scorePill(r.percent)}
+        <span class="readiness-bar has-pass" style="--pass:${pass}%"><span style="width:${r.percent}%"></span></span></a>`;
+    host.innerHTML = `
+      <div class="card prog-card" data-animate>
+        <div class="prog-head"><div><h2 class="card-title">OSCE stations</h2>
+          <p class="muted">Every station you have had marked.</p></div>
+          <a class="link" href="#/osce">Open the stations</a></div>
+        <div class="figures">
+          ${figure(rows.length, rows.length === 1 ? 'station marked' : 'stations marked')}
+          ${figure(meanOf(pc.slice(-5)) + '%', pc.length > 5 ? 'average of the last 5' : 'average', lately(pc))}
+          ${figure(Math.max(...pc) + '%', 'best score')}
+          ${figure(`${rows.filter(r => r.pass).length} of ${rows.length}`, 'passed')}
+        </div>
+        <div class="prog-two">
+          <section><h3>Station by station</h3><div id="os-line"></div></section>
+          <section><h3>Where your scores sit</h3><div id="os-spread"></div></section>
+        </div>
+        <div class="prog-two">
+          <section><h3>Latest</h3>${rows.slice(-5).reverse().map(line).join('')}</section>
+          <section><h3>Worth another go</h3>${again.length ? again.map(line).join('') : '<p class="muted">Every station you have sat was passed on its last try.</p>'}</section>
+        </div>
+      </div>`;
+    Charts.timeline(host.querySelector('#os-line'), rows.map(r => ({ date: r.created, percent: r.percent, title: r.station,
+      note: r.max ? `${r.total} of ${r.max} marks` : '', href: '#/osce/result/' + encodeURIComponent(r.id) })),
+      { noun: 'station', pass, empty: 'Finish one more station and your line appears here.' });
+    Charts.spread(host.querySelector('#os-spread'), pc, { noun: 'station', pass });
+    FX.viewIn?.(host);
+  }
+
+  function renderPracticeDays(host, attempts, mocks, osce) {
+    const days = new Map();
+    const put = (t, what) => { if (!t || isNaN(new Date(t))) return; const k = Charts.dayKey(t); if (!days.has(k)) days.set(k, []); days.get(k).push(what); };
+    attempts.forEach(a => put(a.date, 'set')); mocks.forEach(m => put(m.date, 'mock')); osce.forEach(r => put(r.created, 'station'));
+    if (!host || !days.size) return;
+    const month = Date.now() - 29 * 864e5;
+    const recent = [...days].filter(([k]) => new Date(k + 'T12:00') >= month).length;
+    host.innerHTML = `
+      <div class="card prog-card" data-animate>
+        <div class="prog-head"><div><h2 class="card-title">Practice calendar</h2>
+          <p class="muted">You practised on ${recent} of the last 30 days. Sets, mocks and stations all count.</p></div></div>
+        <div id="day-grid"></div>
+      </div>`;
+    Charts.calendar(host.querySelector('#day-grid'), days);
+    FX.viewIn?.(host);
   }
 
   /* ================= My mistakes (per-mock AI decks + weakness log) ================= */
@@ -2890,7 +2919,7 @@
      thing. A queue of four hundred loose questions is a queue nobody
      starts. */
   /* Kept outside the render, so coming back from a set lands on the same list. */
-  const queueView = { kind: '', q: '' };
+  const queueView = { kind: '', q: '', course: '', shut: new Set() };
   async function renderEditorReview(user) {
     view.innerHTML = `
       <section class="page page-wide">
@@ -2937,22 +2966,45 @@
     }
     try { await Course.load(); } catch { /* ids are shown instead */ }
     const courseOf = id => { const c = Course.byId?.(id); return (c && (c.short || c.name)) || id; };
+
+    /* ONE LIST PER COURSE. A final MBBS surgery paper and an O&G Part 2 paper
+       are read by different people, and mixed together nobody could see how
+       much of either was left. A set in two courses is listed once, under the
+       first: it needs reading once. Within a course that has several
+       subjects the sets are split again, because that is who reads them.
+
+       Every course, not only the open ones: a course is filled, and read,
+       before it is opened. */
+    const courses = Course.all();
+    const homeOf = x => { const t = (x.tracks || []).filter(Boolean);
+      return (courses.find(c => t.includes(c.id)) || {}).id || t[0] || ''; };
+    const order = [...courses.map(c => c.id), ...new Set(sets.map(homeOf).filter(id => id && !courses.some(c => c.id === id)))];
+    const lists = [['', 'Not filed under a course'], ...order.map(id => [id, courseOf(id)])]
+      .map(([id, name]) => ({ id, name, all: sets.filter(x => homeOf(x) === id) })).filter(l => l.all.length);
     const kinds = [['', 'All'], ['papers', 'Question papers'], ['osce_stations', 'OSCE stations']]
       .map(([id, label]) => ({ id, label, n: sets.filter(x => !id || x.table === id).length })).filter(k => k.n);
     if (!kinds.some(k => k.id === queueView.kind)) queueView.kind = '';
+    if (queueView.course && !lists.some(l => (l.id || '-') === queueView.course)) queueView.course = '';
+    const dev = devOnly(user);
     host.innerHTML = `
-      ${sets.length > 6 ? `<div class="lib-search"><span class="lib-search-ico">${Icon.svg('search')}</span>
-        <input type="search" id="er-find" placeholder="Search the sets waiting" aria-label="Search the sets waiting" autocomplete="off" value="${esc(queueView.q)}"></div>` : ''}
+      <div class="er-tools">
+        ${sets.length > 6 ? `<div class="lib-search"><span class="lib-search-ico">${Icon.svg('search')}</span>
+          <input type="search" id="er-find" placeholder="Search the sets waiting" aria-label="Search the sets waiting" autocomplete="off" value="${esc(queueView.q)}"></div>` : ''}
+        ${lists.length > 1 ? `<label class="er-pick"><span>Course</span><select class="sel" id="er-course">
+          <option value="">All courses (${sets.length})</option>
+          ${lists.map(l => `<option value="${esc(l.id || '-')}"${(l.id || '-') === queueView.course ? ' selected' : ''}>${esc(l.name)} (${l.all.length})</option>`).join('')}</select></label>` : ''}
+      </div>
       ${kinds.length > 2 ? `<div class="lib-filters" id="er-kinds">${kinds.map(k =>
         `<button type="button" class="filter-chip" data-kind="${k.id}">${k.label} <span>${k.n}</span></button>`).join('')}</div>` : ''}
-      <div class="er-cards" id="er-cards"></div>`;
+      <div id="er-cards"></div>`;
     const find = host.querySelector('#er-find');
     if (!find) queueView.q = '';
-    const draw = () => {
-      host.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === queueView.kind));
-      const q = queueView.q.trim().toLowerCase();
-      const shown = sets.filter(x => (!queueView.kind || x.table === queueView.kind) && (!q || x.title.toLowerCase().includes(q)));
-      host.querySelector('#er-cards').innerHTML = shown.map(st => `
+
+    const cardOf = st => {
+      const also = (st.tracks || []).filter(t => t && t !== homeOf(st)).map(courseOf);
+      const where = [(st.tracks || []).length ? courseOf(homeOf(st)) : 'No course set', st.subject && (Course.byId(homeOf(st))?.subjects || []).length > 1 ? Course.subjectName(st.subject) : '',
+        also.length ? 'also ' + also.join(', ') : ''].filter(Boolean).join(', ');
+      const card = `
         <a class="er-card" href="#/editor/review/${encodeURIComponent(st.table)}/${encodeURIComponent(st.id)}">
           <div class="er-card-top">
             ${st.table === 'papers' ? Icon.tile('book', 'violet') : Icon.tile('mic', 'blue')}
@@ -2960,10 +3012,85 @@
           </div>
           <h3>${esc(st.title)}</h3>
           <p class="er-card-say">${esc(st.label)}, ${st.questionCount} question${st.questionCount === 1 ? '' : 's'}${st.edition > 1 ? `, edition ${st.edition}` : ''}</p>
-          <p class="er-card-foot"><span>${(st.tracks || []).length ? esc(st.tracks.map(courseOf).join(', ')) : 'No course set'}</span>
+          <p class="er-card-foot"><span>${esc(where)}</span>
             <b>Read ${Icon.svg('next')}</b></p>
-        </a>`).join('') || `<p class="muted">No waiting set matches that.</p>`;
+        </a>`;
+      return dev ? `<div class="paper-cell">${card}${SetAdmin.button(st.table, st.id, st.title)}</div>` : card;
     };
+    const cardsOf = list => `<div class="er-cards">${list.map(cardOf).join('')}</div>`;
+
+    /* FILING WHAT ARRIVED UNFILED. A set with no course is offered to
+       nobody, so it is asked about here rather than in the console — by the
+       same fileUnder() the console uses, so the two cannot write different
+       tags. Offered for the unfiled list and for sets in a course of
+       several subjects that name none of them. */
+    const fileForm = (l, list, why) => `
+      <form class="er-file" data-file="${esc(l.id)}">
+        <p>${why}</p>
+        ${l.id ? '' : `<label class="sa-f"><span>Course</span><select class="sel" name="c" required><option value="">Choose a course</option>
+          ${courses.map(c => `<option value="${esc(c.id)}">${esc(c.short || c.name)}</option>`).join('')}</select></label>`}
+        <label class="sa-f" ${l.id ? '' : 'hidden'}><span>Subject</span><select class="sel" name="s">${subOpts(l.id)}</select></label>
+        <details class="er-which"><summary>${list.length === 1 ? 'The 1 set' : `All ${list.length} sets`} <span class="cs-caret">${Icon.svg('chevron')}</span></summary>
+          ${list.map(x => `<label><input type="checkbox" name="id" value="${esc(x.table + '|' + x.id)}" checked> ${esc(x.title)}</label>`).join('')}</details>
+        <button class="btn btn-primary">File them</button><span class="er-msg" role="status"></span>
+      </form>`;
+    const subOpts = id => { const subs = Course.byId(id)?.subjects || [];
+      return subs.length > 1 ? '<option value="">Choose a subject</option>' + subs.map(x => `<option value="${esc(x)}">${esc(Course.subjectName(x))}</option>`).join('') : ''; };
+
+    const draw = () => {
+      host.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === queueView.kind));
+      const q = queueView.q.trim().toLowerCase();
+      const fits = x => (!queueView.kind || x.table === queueView.kind) && (!q || x.title.toLowerCase().includes(q));
+      const html = lists.filter(l => !queueView.course || (l.id || '-') === queueView.course).map(l => {
+        const list = l.all.filter(fits); if (!list.length) return '';
+        const n = list.reduce((a, x) => a + x.questionCount, 0), part = list.filter(x => x.status === 'in_review').length;
+        const subs = Course.byId(l.id)?.subjects || [];
+        let body;
+        if (subs.length > 1) {
+          const lost = list.filter(x => !subs.includes(x.subject));
+          body = [['No subject set', lost], ...subs.map(id => [Course.subjectName(id), list.filter(x => x.subject === id)])]
+            .filter(g => g[1].length).map(([name, g]) => `<h3 class="er-sub">${esc(name)} <span>${g.length}</span></h3>${cardsOf(g)}`).join('');
+          if (lost.length) body = fileForm(l, lost, `${lost.length === 1 ? '1 set does' : lost.length + ' sets do'} not say which subject ${lost.length === 1 ? 'it is' : 'they are'} for.`) + body;
+        } else body = cardsOf(list);
+        if (!l.id) body = fileForm(l, list, 'Choose where these belong. Until then no candidate is offered them.') + body;
+        return `<details class="er-course" data-keep="er-${esc(l.id)}" ${q || !queueView.shut.has(l.id) ? 'open' : ''}>
+          <summary>${Icon.tile(l.id ? 'cap' : 'warn', l.id ? 'violet' : 'orange')}
+            <span class="er-course-t"><strong>${esc(l.name)}</strong>
+              <span>${list.length} set${list.length === 1 ? '' : 's'}, ${n} question${n === 1 ? '' : 's'}${part ? `, ${part} part-read` : ''}</span></span>
+            <span class="cs-caret">${Icon.svg('chevron')}</span></summary>
+          <div class="er-course-in">${body}</div></details>`;
+      }).join('');
+      host.querySelector('#er-cards').innerHTML = html || `<p class="muted">No waiting set matches that.</p>`;
+      host.querySelectorAll('.er-course > summary').forEach(sm => sm.addEventListener('click', () => {
+        const d = sm.parentElement, id = d.dataset.keep.slice(3);
+        if (d.open) queueView.shut.add(id); else queueView.shut.delete(id);
+      }));
+    };
+    const cardHost = host.querySelector('#er-cards');
+    cardHost.addEventListener('change', e => {
+      if (e.target.name !== 'c') return;
+      const sel = e.target.form.elements.s; sel.innerHTML = subOpts(e.target.value);
+      sel.closest('label').hidden = !sel.options.length;
+    });
+    cardHost.addEventListener('submit', async e => {
+      const f = e.target.closest('.er-file'); if (!f) return;
+      e.preventDefault();
+      const msg = f.querySelector('.er-msg'), course = f.dataset.file || f.elements.c.value;
+      const ids = [...f.querySelectorAll('[name=id]:checked')].map(b => b.value.split('|'));
+      const fail = t => { msg.className = 'er-msg bad'; msg.textContent = t; };
+      if (!course) return fail('Choose a course first.');
+      if (f.elements.s.options.length && !f.elements.s.value) return fail('Choose a subject. This course has several.');
+      if (!ids.length) return fail('Tick at least one set.');
+      const btn = f.querySelector('button'); btn.disabled = true; msg.className = 'er-msg'; msg.textContent = 'Filing…';
+      try {
+        const by = {}; ids.forEach(([t, ...id]) => (by[t] || (by[t] = [])).push(id.join('|')));
+        for (const t of Object.keys(by)) await Backend.fileUnder(t, by[t], [course], f.elements.s.value || Course.byId(course)?.speciality || null);
+        Data.bustPapers?.(); if (typeof OSCE !== 'undefined') OSCE.bustStations?.();
+        await keepPlace(() => renderEditorReview(user));
+      } catch (err) { btn.disabled = false; fail(err.message || String(err)); }
+    });
+    if (dev) SetAdmin.wire(cardHost, () => keepPlace(() => renderEditorReview(user)));
+    host.querySelector('#er-course')?.addEventListener('change', e => { queueView.course = e.target.value; draw(); });
     host.querySelector('#er-kinds')?.addEventListener('click', e => {
       const b = e.target.closest('[data-kind]'); if (!b) return;
       queueView.kind = b.dataset.kind; draw();

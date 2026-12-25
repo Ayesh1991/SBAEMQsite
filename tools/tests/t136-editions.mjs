@@ -87,7 +87,7 @@ say('one definition of "the newest edition of each thing"',
    what the read never returned. */
 say('and every read brings the two new columns back',
   (be.match(/edition,archivedAt:archived_at/g) || []).length === 2
-  && (be.match(/edition,archived_at/g) || []).length === 2);
+  && (be.match(/select\('id,meta,tracks,subject,edition,archived_at/g) || []).length === 2);
 say('  including the degraded fallback reads',
   (be.match(/edition: r\.edition \|\| 1, archivedAt: r\.archived_at \|\| null/g) || []).length === 2);
 

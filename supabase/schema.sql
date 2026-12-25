@@ -2758,3 +2758,104 @@ create policy "subscriptions admin update" on public.subscriptions for update
   using (public.is_admin()) with check (public.is_admin());
 create policy "payments own read" on public.payments for select using (auth.uid() = user_id);
 create policy "payments admin read" on public.payments for select using (public.is_admin());
+
+-- ---------- 43) WHAT HAPPENED TO A SET, AND WHO DID IT (v156) ----------
+-- The developer's menu on a paper answers "when was this published, who
+-- read it, which edition is it" from the row. What the row cannot say is
+-- what happened BEFORE its present state: a second review overwrites the
+-- first, and a paper moved between courses remembers only where it is now.
+--
+-- WRITTEN BY A TRIGGER, not by the app. The app has six ways to change a
+-- paper and will grow more; a history that depends on each of them
+-- remembering to write it is a history with holes. Nobody can add to it,
+-- correct it or clear it through the API, because there is no policy that
+-- lets them.
+create table if not exists public.content_log (
+  id        bigint generated always as identity primary key,
+  at        timestamptz not null default now(),
+  set_table text not null,
+  set_id    text not null,
+  actor     uuid,                 -- no foreign key: a log must never be able
+                                  -- to refuse the write it is recording
+  action    text not null,
+  detail    jsonb not null default '{}'
+);
+create index if not exists content_log_set_idx on public.content_log (set_table, set_id, at desc);
+alter table public.content_log enable row level security;
+drop policy if exists "content log admin read" on public.content_log;
+create policy "content log admin read" on public.content_log for select using (public.is_admin());
+
+create or replace function public.log_content_change() returns trigger
+  language plpgsql security definer set search_path = public as $$
+declare
+  who uuid := auth.uid();
+  sid text;
+begin
+  if tg_op = 'DELETE' then
+    insert into content_log (set_table, set_id, actor, action, detail)
+      values (tg_table_name, old.id, who, 'deleted',
+              jsonb_build_object('title', coalesce(old.meta->>'title', old.meta->>'topic')));
+    return old;
+  end if;
+  sid := new.id;
+  if tg_op = 'INSERT' then
+    insert into content_log (set_table, set_id, actor, action, detail)
+      values (tg_table_name, sid, who, 'added',
+              jsonb_build_object('status', new.review_status, 'edition', new.edition));
+    return new;
+  end if;
+
+  if new.review_status is distinct from old.review_status then
+    insert into content_log (set_table, set_id, actor, action, detail)
+      values (tg_table_name, sid, who,
+              case when new.review_status = 'published' then 'published'
+                   when old.review_status = 'published' then 'unpublished'
+                   else 'status' end,
+              jsonb_build_object('from', old.review_status, 'to', new.review_status));
+  end if;
+  if new.tracks is distinct from old.tracks or new.subject is distinct from old.subject then
+    insert into content_log (set_table, set_id, actor, action, detail)
+      values (tg_table_name, sid, who, 'moved',
+              jsonb_build_object('from', to_jsonb(old.tracks), 'to', to_jsonb(new.tracks),
+                                 'subject', new.subject));
+  end if;
+  if new.edition is distinct from old.edition then
+    insert into content_log (set_table, set_id, actor, action, detail)
+      values (tg_table_name, sid, who, 'edition',
+              jsonb_build_object('from', old.edition, 'to', new.edition));
+  end if;
+  if (new.archived_at is null) <> (old.archived_at is null) then
+    insert into content_log (set_table, set_id, actor, action)
+      values (tg_table_name, sid, who, case when new.archived_at is null then 'restored' else 'archived' end);
+  end if;
+  if new.meta is distinct from old.meta then
+    if new.meta->>'topicId' is distinct from old.meta->>'topicId' then
+      insert into content_log (set_table, set_id, actor, action, detail)
+        values (tg_table_name, sid, who, 'topic',
+                jsonb_build_object('from', old.meta->>'topicId', 'to', new.meta->>'topicId'));
+    end if;
+    -- The editor's screen saves on every pause, so an afternoon's work is
+    -- hundreds of updates. One line an hour per person says the same thing.
+    if (new.meta - 'topicId' - 'sectionId' - 'categoryId')
+       is distinct from (old.meta - 'topicId' - 'sectionId' - 'categoryId') then
+      update content_log set at = now()
+        where id = (select l.id from content_log l
+                     where l.set_table = tg_table_name and l.set_id = sid and l.action = 'edited'
+                       and l.actor is not distinct from who and l.at > now() - interval '1 hour'
+                     order by l.at desc limit 1);
+      if not found then
+        insert into content_log (set_table, set_id, actor, action)
+          values (tg_table_name, sid, who, 'edited');
+      end if;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.log_content_change() from public, anon, authenticated;
+
+drop trigger if exists papers_log on public.papers;
+create trigger papers_log after insert or update or delete on public.papers
+  for each row execute function public.log_content_change();
+drop trigger if exists osce_log on public.osce_stations;
+create trigger osce_log after insert or update or delete on public.osce_stations
+  for each row execute function public.log_content_change();

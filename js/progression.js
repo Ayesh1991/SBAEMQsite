@@ -64,7 +64,7 @@ const Progression = (() => {
   function scoreSeries(progress, limit = 20) {
     return (progress.attempts || [])
       .slice(0, limit)
-      .map(a => ({ date: a.date, percent: a.percent, title: a.paperTitle, mode: a.kind }))
+      .map(a => ({ id: a.id, date: a.date, percent: a.percent, title: a.paperTitle, mode: a.kind }))
       .reverse();
   }
 

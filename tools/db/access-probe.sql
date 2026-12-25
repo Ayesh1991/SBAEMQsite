@@ -140,6 +140,36 @@ select count(*) >= 1 as ok from public.subscriptions \gset
 reset role;
 delete from auth._who;
 
+-- ---------- the history of a set (v156, section 43) ----------
+insert into auth._who values ('cccccccc-0000-0000-0000-00000000000c', 'ayeshmantha@gmail.com');
+set role authenticated;
+insert into public.papers (id, meta, tracks) values ('p-log', '{"title":"Logged","topicId":"a"}', '{pgim-og-2}')
+  on conflict (id) do nothing;
+update public.papers set review_status = 'published' where id = 'p-log';
+update public.papers set tracks = '{paid-test}' where id = 'p-log';
+update public.papers set archived_at = now() where id = 'p-log';
+update public.papers set meta = '{"title":"Logged","topicId":"b"}' where id = 'p-log';
+update public.papers set meta = '{"title":"Logged again","topicId":"b"}' where id = 'p-log';
+update public.papers set meta = '{"title":"Logged thrice","topicId":"b"}' where id = 'p-log';
+update public.papers set review_status = 'draft' where id = 'p-log';
+delete from public.papers where id = 'p-log';
+select string_agg(action, ',' order by id) = 'added,published,moved,archived,topic,edited,unpublished,deleted' as ok
+  from public.content_log where set_id = 'p-log' and actor = 'cccccccc-0000-0000-0000-00000000000c' \gset
+\if :ok \echo '  ✓ every change to a set is written down, with who made it' \else \echo '  ✗ the history of a set has a hole in it' \set failed 1 \endif
+delete from public.content_log;
+update public.content_log set action = 'nothing';
+reset role;
+select count(*) >= 8 and count(*) filter (where action = 'nothing') = 0 as ok from public.content_log \gset
+\if :ok \echo '  ✓ not even an admin can rewrite the history' \else \echo '  ✗ the history can be edited through the API' \set failed 1 \endif
+delete from auth._who;
+
+insert into auth._who values ('aaaaaaaa-0000-0000-0000-00000000000a', 'alice@example.com');
+set role authenticated;
+select count(*) = 0 as ok from public.content_log \gset
+\if :ok \echo '  ✓ a member cannot read the history' \else \echo '  ✗ a member can read who changed what' \set failed 1 \endif
+reset role;
+delete from auth._who;
+
 -- ---------- the result ----------
 \if :failed
   \echo ''

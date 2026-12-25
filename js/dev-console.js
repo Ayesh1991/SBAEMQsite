@@ -1067,12 +1067,12 @@ const DevConsole = (() => {
               p.file ? '<span class="tiny muted">bundled</span>'
                 : `<button class="link-btn" data-arch="${ctx.esc(p.id)}" data-arch-table="papers" data-arch-to="${Course.isArchived(p) ? '0' : '1'}"
                      title="${Course.isArchived(p) ? 'Put it back in the bank' : 'Keep the row and its history, stop offering it'}">${Course.isArchived(p) ? 'Restore' : 'Archive'}</button>
-                   <button class="link-btn qr-danger" data-unpub="${ctx.esc(p.id)}">Unpublish</button>`}</td>
+                   <button class="link-btn qr-danger" data-unpub="${ctx.esc(p.id)}">Delete</button>`}</td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>` : `<p class="muted">Nothing published through the console yet.</p>`;
     host.querySelectorAll('[data-unpub]').forEach(b => b.addEventListener('click', async () => {
-      if (confirm('Unpublish this paper? Candidate history is kept but the paper leaves the library.')) {
+      if (confirm('Delete this paper for good?\n\nCandidates keep their marks, but nobody can open its questions again. To take it off the site and keep it, choose Archive, or Unpublish from the menu on its card.')) {
         await ctx.Backend.unpublishPaper(b.dataset.unpub);
         ctx.Data.bustPapers?.();
         if (typeof Cache !== 'undefined') Cache.bust('sim-qindex');
@@ -3994,7 +3994,7 @@ const DevConsole = (() => {
         <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(v.id)}" data-mv-table="osce_stations" data-mv-refresh="osce">Move</button> ` : ''
         }<button class="link-btn" data-edit-osce="${ctx.esc(v.id)}">Edit</button>
             <button class="link-btn" data-arch="${ctx.esc(v.id)}" data-arch-table="osce_stations" data-arch-to="${Course.isArchived(v) ? '0' : '1'}">${Course.isArchived(v) ? 'Restore' : 'Archive'}</button>
-            <button class="link-btn qr-danger" data-unpub-osce="${ctx.esc(v.id)}">Unpublish</button></td></tr>`).join('')}</tbody>
+            <button class="link-btn qr-danger" data-unpub-osce="${ctx.esc(v.id)}">Delete</button></td></tr>`).join('')}</tbody>
     </table></div>` : `<p class="muted">No OSCE stations published yet.</p>`;
     host.querySelector('#os-topics-csv')?.addEventListener('click', () =>
       downloadOsceTopics(list, cname, courses));
@@ -4019,7 +4019,7 @@ const DevConsole = (() => {
       moveRow(view, host, b, list.find(x => x.id === b.dataset.move), courses)));
     wireArchive(view, host, 'osce');
     host.querySelectorAll('[data-unpub-osce]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Unpublish this station?')) return;
+      if (!confirm('Delete this station for good?\n\nTo take it off the site and keep it, choose Archive.')) return;
       await ctx.Backend.unpublishOsceStation(b.dataset.unpubOsce);
       if (typeof OSCE !== 'undefined') OSCE.bustStations();
       await refreshOscePublished(view);

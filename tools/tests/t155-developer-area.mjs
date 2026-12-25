@@ -153,8 +153,8 @@ say('the console’s colours are tokens', block.length > 5000 && literal.length 
 say('nothing threw', errors.length === 0, errors.slice(0, 3).join(' | '));
 const html = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...html.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '155', vs.join(', '));
-say('  the service worker agrees', /aureum-v155/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', sw.includes('aureum-v' + vs[0]));
 
 await browser.close();
 console.log('\nfails=' + fails);
