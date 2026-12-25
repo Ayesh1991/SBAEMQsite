@@ -403,10 +403,36 @@ write `{ text, marks }`.
 - **The exam date goes through `paintDays`/`examWords`**: a date gone by
   shows no number.
 
+## The Editor area (v154)
+
+- **A set is drawn in the candidate's frame** (`.quiz-head`,
+  `.palette-cell`, `.quiz-foot`). Its rules are one block in the
+  stylesheet, "THE EDITOR AREA"; there used to be two, and they disagreed.
+- **Moving to a question is not reading it.** Only `accept()` adds to
+  `seen`, because `seen` is what an editor is credited for.
+- **`reviewCounts()` is paged** and names people through `whoIs()`. Any
+  read that can pass 1000 rows goes through `pageAll()` with a full order.
+- **A state that needs a press** is audited as `'#/route@@selector'`.
+
+## The Developer area (v155)
+
+- **`GROUPS` in `js/dev-console.js` is the one list of sections**: the hub's
+  cards, the tabs and the page titles all come from it. Each section opens
+  with `frame(id, lead, tech)`; never write its heading by hand.
+- **"Needs you" on the hub is a promise.** A section that can hold work for
+  a person calls `need()` in `renderHub`. A read that fails must say so.
+- **One name, one function per file.** Two called `wireTagger` left the
+  AI page's question tagger dead, and nothing threw. t155 §4 checks.
+- **Tables become cards by container width** (`@container`), and
+  `labelCells()` copies each column's name onto its cells. Use `.table`
+  inside `.table-scroll`, with a `<thead>`, and it works by itself.
+- **Console styles are scoped under `.dc`**, in one block at the end of the
+  stylesheet, "THE DEVELOPER AREA". On the hub they are `.dh-*`.
+
 ## Adding a console section
 
-A section needs its name in **two** places: the dispatch in
-`js/dev-console.js` *and* the route regex in `js/app.js` (the
+A section needs its name in **three** places: `GROUPS` and the dispatch in
+`js/dev-console.js`, *and* the route regex in `js/app.js` (the
 `^#/dev(?:/(papers|cards|…))?$` list). Miss the second and the link
 renders the hub — nothing throws and nothing says why. v137 made exactly
 this mistake.
@@ -418,7 +444,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 54 files, summarised
+npm test                                       # all 56 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 

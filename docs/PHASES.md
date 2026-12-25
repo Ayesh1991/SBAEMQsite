@@ -1359,6 +1359,54 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v155 — The Developer area (redesign, stage 4 of 4, second half)
+
+The hub and all sixteen sections. What each one does is unchanged, except
+for the one that did nothing.
+
+- **The hub opens with what is waiting for a person**: top-ups, bank
+  checks, cancellations, new accounts, flags, corrections, adverts. Money
+  comes first. Below it, the sections are in four groups. The counts are
+  read together instead of one after another.
+- **A count that could not be read says so**, and the strip at the top
+  admits it. "Nothing is waiting" over a failed read would be a lie.
+- **Every section opens in one frame** (`frame()` in `js/dev-console.js`):
+  way back, tabs for its neighbours, title, one plain sentence.
+- **The question tagger on the AI page was dead.** The OSCE page's tagger
+  was a function of the same name, `wireTagger`. The later one won, and
+  nothing threw: the card said "Checking bank…" and stayed there. t155
+  refuses a second function of one name in any file.
+- **On a narrow screen a table row is a card** that says which column each
+  value came from. It goes by the table's own width, not the window's,
+  because the menu down the side had pushed Unpublish off the edge.
+- **OSCE setup is folded away** under the daily work, and so is model
+  pricing.
+- **The contrast audit opens every section**, with its forms open.
+
+The redesign's four stages are done. The inner OSCE pages, essays, cases,
+Studio and My mistakes still have their old layout in the new colours.
+
+## v154 — The Editor area (redesign, stage 4 of 4, first half)
+
+The review queue, the screen for one set, and the flagged questions. How a
+question is saved, approved and published is unchanged.
+
+- **The queue** has counts, a search and a filter that survives opening a
+  set and coming back, and names courses instead of printing their ids.
+- **One set uses the candidate's own question frame**, so an editor checks
+  a question in the shape it will be sat in. Every question is one press
+  away, and going there saves the one you left. Going somewhere is not
+  reading it: only Accept counts.
+- **A part-read set says how much is unread** next to the publish button.
+- **The tally stopped at a thousand.** The live read was not paged, and it
+  is the number editors are paid by. It also named every colleague by a
+  database id, because an editor cannot list accounts; names now come from
+  the directory. No reviews were lost, only miscounted on screen.
+- **The contrast audit can press things** (`route@@selector`), so the
+  submit panel and the correction form are measured too.
+
+The Developer area followed in v155.
+
 ## v153 — The candidate's pages (redesign, stage 3 of 4)
 
 Landing, dashboard, library, paper, question, results, OSCE bank and
@@ -1384,7 +1432,7 @@ keys, marks, sessions, course scoping — are untouched.
 - **The contrast audit now opens answered questions**, a T/F list and a
   dashboard with history. It had only ever seen untouched ones.
 
-Still to come: the Editor and Developer areas (4). The inner OSCE pages
+The Editor area followed in v154 and the Developer area in v155. The inner OSCE pages
 (station, live run, result), essays, cases and Studio have the new colours
 and controls from v152 but not a new layout.
 

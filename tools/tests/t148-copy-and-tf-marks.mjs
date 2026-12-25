@@ -112,7 +112,7 @@ say('  with the instruction, and no answers, explanations or hook',
   /True or False/.test(tf) && !/\b(true|false)\s*$/im.test(tf.split('\n').slice(2).join('\n')) && !/r1|HOOK-TF/.test(tf));
 say('  and not the second question\'s statements', !/adenomyosis|globally enlarged/i.test(tf));
 const osce = readFileSync('js/app.js', 'utf8');
-say('OSCE stations get no copy button (marking points are not a question)', /kindOf\[i\] !== 'OSCE' \? `<button type="button" class="btn btn-ghost btn-sm er-copy"/.test(osce));
+say('OSCE stations get no copy button (marking points are not a question)', /kindOf\[i\] !== 'OSCE' \? `<button type="button" class="q-tool er-copy"/.test(osce));
 
 /* ---------------------------------------------------------------- */
 sec('2. THE CANDIDATE\'S COPY IS THE WHOLE T/F QUESTION TOO');
