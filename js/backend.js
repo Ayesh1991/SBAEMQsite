@@ -1345,7 +1345,7 @@ const Backend = (() => {
       const c = rec.content || rec;
       return (c.sba || c.questions || []).length
         + (c.emq || c.themes || []).reduce((n, b) => n + (b.stems || []).length, 0)
-        + (c.tf || c.truefalse || []).reduce((n, b) => n + (Array.isArray(b.statements) ? b.statements.length : 1), 0);
+        + (c.tf || c.truefalse || []).reduce((n, b) => n + (b.statements || b.stems || [b]).length, 0);
     }
 
     /** Record that this editor has been through these questions. */
@@ -3919,16 +3919,21 @@ const Backend = (() => {
 
     async function reviewCounts() {
       await ensureClient();
-      const { data, error } = await sb.from('question_reviews').select('reviewed_by');
-      if (error) throw new Error(error.message || 'Could not read the review tally.');
+      /* PAGED, because this is the number an editor is paid by. One request
+         returns at most 1000 rows, so the whole team's tally stopped
+         growing at its thousandth question, with nothing thrown (v154). */
+      const data = await pageAll(() => sb.from('question_reviews').select('reviewed_by')
+        .order('question_key').order('reviewed_by'));
       const by = {};
-      (data || []).forEach(r => { by[r.reviewed_by] = (by[r.reviewed_by] || 0) + 1; });
-      let users = [];
-      try { users = await listAllUsers(); } catch { /* an editor cannot list users; the ids still count */ }
+      data.forEach(r => { by[r.reviewed_by] = (by[r.reviewed_by] || 0) + 1; });
+      /* An editor cannot list accounts, so names come from the directory;
+         reading them from listAllUsers showed every colleague as an id. */
+      let who = {};
+      try { who = await whoIs(); } catch { /* the counts still stand */ }
       return Object.keys(by).map(id => ({
         userId: id, n: by[id],
-        name: users.find(u => u.id === id)?.name || id,
-        email: users.find(u => u.id === id)?.email || ''
+        name: who[id]?.name || 'A former editor',
+        email: who[id]?.email || ''
       })).sort((a, b) => b.n - a.n);
     }
 

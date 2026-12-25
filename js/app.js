@@ -2841,15 +2841,18 @@
      sub-navigation that holds one tab today is cheaper than a hub page
      that costs a click to get through. */
 
+  /* A box as tall as its text, so nothing hides behind a scrollbar. */
+  const grow = el => { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
+
   const EDITOR_SECTIONS = [
-    { id: 'review', label: '📋 Question review', hash: '#/editor/review' },
-    { id: 'flagged', label: '🚩 Flagged questions', hash: '#/editor/flagged' }
+    { id: 'review', label: 'Question review', hash: '#/editor/review' },
+    { id: 'flagged', label: 'Flagged questions', hash: '#/editor/flagged' }
   ];
 
   function editorSubnav(active) {
-    return `<div class="ed-subnav" data-animate>
-      ${EDITOR_SECTIONS.map(s => `<a href="${s.hash}" class="ed-tab${s.id === active ? ' is-on' : ''}">${s.label}</a>`).join('')}
-    </div>`;
+    return `<nav class="lib-subnav" aria-label="Editor" data-animate>
+      ${EDITOR_SECTIONS.map(s => `<a href="${s.hash}" class="lib-tab ed-tab${s.id === active ? ' active' : ''}"${s.id === active ? ' aria-current="page"' : ''}>${s.label}</a>`).join('')}
+    </nav>`;
   }
 
   async function renderEditor(section, user) {
@@ -2864,17 +2867,13 @@
     if (!(user.isEditor || devOnly(user))) {
       view.innerHTML = `
         <section class="page narrow" data-animate>
-          <header>
-            <p class="kicker">EDITOR</p>
-            <h1 class="page-title">This part is for the editors</h1>
-          </header>
+          <header><h1 class="page-title">This part is for the editors</h1></header>
           <div class="card">
             <p class="muted">The editor panel is where the people who maintain the question bank answer flags and
               review new sets before anyone sits them. It is granted by the site owner.</p>
-            <p class="muted"><strong>Flagging a question does not need it.</strong> If you are practising and
-              something looks wrong, flag it there — that is what brings it here, and it is the most useful thing
-              anyone can do for the bank.</p>
-            <a class="btn btn-gold" href="#/library">← Back to the question bank</a>
+            <p class="muted"><strong>Flagging a question does not need it.</strong> If something looks wrong while
+              you are practising, flag it there. That is what brings it here.</p>
+            <a class="btn btn-gold" href="#/library">Back to the question bank</a>
           </div>
         </section>`;
       FX.viewIn(view);
@@ -2890,16 +2889,16 @@
      imports a paper or writes a station, and the unit of work is the whole
      thing. A queue of four hundred loose questions is a queue nobody
      starts. */
+  /* Kept outside the render, so coming back from a set lands on the same list. */
+  const queueView = { kind: '', q: '' };
   async function renderEditorReview(user) {
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          <p class="kicker">EDITOR · QUESTION REVIEW</p>
-          <h1 class="page-title">Sets waiting to be read</h1>
-          <p class="muted">Nothing new reaches a candidate until an editor has been through it. Open a set, work down
-            it, and submit — that is the moment it appears in the bank.</p>
-        </header>
+      <section class="page page-wide">
         ${editorSubnav('review')}
+        <header class="page-head" data-animate>
+          <h1 class="page-title">Sets waiting to be read</h1>
+          <p class="muted">A new set reaches candidates only after an editor has read it and submitted it.</p>
+        </header>
         <div id="er-tally"></div>
         <div id="er-list" data-animate><p class="muted">Loading…</p></div>
       </section>`;
@@ -2914,36 +2913,63 @@
        see their own without asking anybody. It is counted from the work —
        one row per question they have been through — and there is no number
        anywhere that somebody can simply type. */
-    try {
-      const counts = (await Backend.reviewCounts()) || [];
-      const mine = counts.find(c => c.userId === user.id);
-      view.querySelector('#er-tally').innerHTML = counts.length ? `
-        <div class="card er-tally" data-animate>
-          <h3 class="card-title">Questions reviewed</h3>
-          <p class="er-mine"><strong>${mine ? mine.n : 0}</strong> by you</p>
-          ${counts.length > 1 ? `<details class="dev-collapse"><summary><span class="muted tiny">Everyone (${counts.length})</span><span class="dc-caret">▸</span></summary>
-            ${counts.map(c => `<p class="er-row"><span>${esc(c.name)}</span><strong>${c.n}</strong></p>`).join('')}
-          </details>` : ''}
-        </div>` : '';
-    } catch { /* the tally is never the reason the page fails */ }
+    const tile = (icon, tone, n, label) => `<div class="stat-tile">${Icon.tile(icon, tone)}<div><strong>${n}</strong><span>${label}</span></div></div>`;
+    const waiting = sets.reduce((n, x) => n + (x.questionCount || 0), 0);
+    let counts = [];
+    try { counts = (await Backend.reviewCounts()) || []; } catch { /* the tally is never the reason the page fails */ }
+    const mine = counts.find(c => c.userId === user.id);
+    view.querySelector('#er-tally').innerHTML = `
+      <div class="er-stats" data-animate>
+        ${tile('book', 'violet', sets.length, sets.length === 1 ? 'Set waiting' : 'Sets waiting')}
+        ${tile('help', 'blue', waiting, waiting === 1 ? 'Question in it' : 'Questions in them')}
+        ${tile('check', 'green', mine ? mine.n : 0, 'Reviewed by you')}
+      </div>
+      ${counts.length > 1 ? `<details class="card er-everyone">
+        <summary>Questions reviewed by everyone <span class="cs-caret">${Icon.svg('chevron')}</span></summary>
+        ${counts.map(c => `<p class="er-row"><span>${esc(c.name)}</span><strong>${c.n}</strong></p>`).join('')}
+      </details>` : ''}`;
 
     if (!sets.length) {
-      host.innerHTML = `<div class="card" data-animate>
-        <h3 class="card-title">Nothing waiting</h3>
-        <p class="muted">Every set in the bank has been reviewed. New ones appear here as soon as they are
-          imported — they stay out of the bank until somebody has read them.</p></div>`;
+      host.innerHTML = `<div class="card er-empty">${Icon.tile('check', 'green')}
+        <h2 class="card-title">Nothing waiting</h2>
+        <p class="muted">Every set in the bank has been read. New ones appear here when they are imported.</p></div>`;
       return;
     }
-    host.innerHTML = sets.map(st => `
-      <a class="card er-card" href="#/editor/review/${encodeURIComponent(st.table)}/${encodeURIComponent(st.id)}">
-        <div class="er-card-top">
-          <span class="chip chip-${st.table === 'papers' ? 'sba' : 'tf'}">${esc(st.label)}</span>
-          <span class="er-status">${st.status === 'in_review' ? 'part-read' : 'not read yet'}</span>
-        </div>
-        <h3>${esc(st.title)}</h3>
-        <p class="muted tiny">${st.questionCount} question${st.questionCount === 1 ? '' : 's'}${
-          (st.tracks || []).length ? ' · ' + esc(st.tracks.join(', ')) : ''}</p>
-      </a>`).join('');
+    try { await Course.load(); } catch { /* ids are shown instead */ }
+    const courseOf = id => { const c = Course.byId?.(id); return (c && (c.short || c.name)) || id; };
+    const kinds = [['', 'All'], ['papers', 'Question papers'], ['osce_stations', 'OSCE stations']]
+      .map(([id, label]) => ({ id, label, n: sets.filter(x => !id || x.table === id).length })).filter(k => k.n);
+    if (!kinds.some(k => k.id === queueView.kind)) queueView.kind = '';
+    host.innerHTML = `
+      ${sets.length > 6 ? `<div class="lib-search"><span class="lib-search-ico">${Icon.svg('search')}</span>
+        <input type="search" id="er-find" placeholder="Search the sets waiting" aria-label="Search the sets waiting" autocomplete="off" value="${esc(queueView.q)}"></div>` : ''}
+      ${kinds.length > 2 ? `<div class="lib-filters" id="er-kinds">${kinds.map(k =>
+        `<button type="button" class="filter-chip" data-kind="${k.id}">${k.label} <span>${k.n}</span></button>`).join('')}</div>` : ''}
+      <div class="er-cards" id="er-cards"></div>`;
+    const find = host.querySelector('#er-find');
+    if (!find) queueView.q = '';
+    const draw = () => {
+      host.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === queueView.kind));
+      const q = queueView.q.trim().toLowerCase();
+      const shown = sets.filter(x => (!queueView.kind || x.table === queueView.kind) && (!q || x.title.toLowerCase().includes(q)));
+      host.querySelector('#er-cards').innerHTML = shown.map(st => `
+        <a class="er-card" href="#/editor/review/${encodeURIComponent(st.table)}/${encodeURIComponent(st.id)}">
+          <div class="er-card-top">
+            ${st.table === 'papers' ? Icon.tile('book', 'violet') : Icon.tile('mic', 'blue')}
+            <span class="er-status${st.status === 'in_review' ? ' is-part' : ''}">${st.status === 'in_review' ? 'Part-read' : 'Not read yet'}</span>
+          </div>
+          <h3>${esc(st.title)}</h3>
+          <p class="er-card-say">${esc(st.label)}, ${st.questionCount} question${st.questionCount === 1 ? '' : 's'}${st.edition > 1 ? `, edition ${st.edition}` : ''}</p>
+          <p class="er-card-foot"><span>${(st.tracks || []).length ? esc(st.tracks.map(courseOf).join(', ')) : 'No course set'}</span>
+            <b>Read ${Icon.svg('next')}</b></p>
+        </a>`).join('') || `<p class="muted">No waiting set matches that.</p>`;
+    };
+    host.querySelector('#er-kinds')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-kind]'); if (!b) return;
+      queueView.kind = b.dataset.kind; draw();
+    });
+    find?.addEventListener('input', () => { queueView.q = find.value; draw(); });
+    draw();
   }
 
   /* ---------------- reviewing one set ----------------
@@ -3025,14 +3051,14 @@
       rebuild();
     } catch (e) {
       view.innerHTML = `<section class="page narrow"><p class="bad">${esc(e.message || e)}</p>
-        <a class="btn btn-ghost" href="#/editor/review">← Back to the queue</a></section>`;
+        <a class="btn btn-ghost" href="#/editor/review">Back to the queue</a></section>`;
       return;
     }
     if (!questions.length) {
       view.innerHTML = `<section class="page narrow"><div class="card">
         <h3 class="card-title">${esc(title)}</h3>
         <p class="muted">This set has no questions in it to read.</p></div>
-        <a class="btn btn-ghost" href="#/editor/review">← Back to the queue</a></section>`;
+        <a class="btn btn-ghost" href="#/editor/review">Back to the queue</a></section>`;
       return;
     }
 
@@ -3087,27 +3113,31 @@
     const seen = new Set();                       // questions this editor has been through
     const keyOf = n => `${setId}:${kindOf[n]}:${questions[n].number}`;
 
+    const L = 'ABCDEFGHIJKLMNOPQRST';
+    const KIND_WORDS = { SBA: 'Single best answer', EMQ: 'Extended matching', TF: 'True or false', OSCE: 'OSCE question' };
     view.innerHTML = `
-      <section class="page er-set er-wide" data-animate>
-        <header class="er-head">
-          <p class="kicker">EDITOR · REVIEWING</p>
-          <h1 class="page-title">${esc(title)}</h1>
-          <p class="muted er-help">
-            <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>1</kbd>–<kbd>9</kbd> set the answer ·
-            <kbd>Enter</kbd> accept and go on · <kbd>C</kbd> copy the question. Saves when you pause and when you move on.</p>
+      <section class="quiz-shell er-set" data-animate>
+        <header class="quiz-head">
+          <a class="quiz-exit" href="#/editor/review" aria-label="Back to the queue" title="Back to the queue">${Icon.svg('back')}</a>
+          <div class="quiz-head-say">
+            <h1 class="page-title">${esc(title)}</h1>
+            <p class="er-count" id="er-count"></p>
+          </div>
+          <div class="quiz-head-right"><span class="er-save" id="er-save" role="status" data-state="saved">All changes saved</span></div>
+          <div class="quiz-progressbar"><span id="er-bar"></span></div>
         </header>
-        <div class="er-statusrow">
-          <div class="er-progress"><span id="er-bar"></span></div>
-          <span class="er-save" id="er-save" data-state="saved">All changes saved</span>
-        </div>
-        <p class="er-count" id="er-count"></p>
-        <div id="er-q"></div>
-        <div class="er-nav">
-          <button class="btn btn-ghost" id="er-prev">← Previous</button>
-          <button class="btn btn-primary" id="er-next">Accept &amp; next →</button>
-        </div>
         <div id="er-done"></div>
         <p class="dev-row-msg" id="er-msg"></p>
+        <nav class="er-strip" id="er-strip" aria-label="Questions in this set">${questions.map((q, n) =>
+          `<button type="button" class="palette-cell" data-go="${n}" title="${esc(KIND_WORDS[kindOf[n]])} ${q.number}">${n + 1}</button>`).join('')}</nav>
+        <div id="er-q"></div>
+        <footer class="quiz-foot">
+          <button class="btn btn-ghost" id="er-prev">Previous</button>
+          <button class="btn btn-primary" id="er-next">Accept and go on</button>
+        </footer>
+        <p class="muted er-help">
+          <kbd>J</kbd> <kbd>K</kbd> move, <kbd>1</kbd> to <kbd>9</kbd> set the answer,
+          <kbd>Enter</kbd> accept and go on, <kbd>C</kbd> copy the question. Saves when you pause and when you move on.</p>
       </section>`;
     FX.viewIn(view);
 
@@ -3118,7 +3148,7 @@
     /* ---------- saving ---------- */
     let dirty = false, idle = null, chain = Promise.resolve();
     const SAVE_TEXT = { saved: 'All changes saved', pending: 'Unsaved changes…',
-      saving: 'Saving…', error: 'Not saved — will retry' };
+      saving: 'Saving…', error: 'Not saved. Will retry' };
     function showSave(state, detail) {
       saveEl.dataset.state = state;
       saveEl.textContent = SAVE_TEXT[state] || state;
@@ -3154,7 +3184,6 @@
     }
 
     /* ---------- drawing ---------- */
-    const grow = el => { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
     const sharedNote = (size, what) => size > 1
       ? ` <em class="er-shared" title="Changing it changes all ${size}">shared by ${size} questions in this ${what}</em>` : '';
     const field = (f, label, value, o = {}) => `
@@ -3174,16 +3203,16 @@
         ? `<div class="er-f"><span>Answer</span><div class="er-tf">
             ${['True', 'False'].map((t, oi) => `<button type="button" class="er-tfb${oi === q.answer ? ' is-key' : ''}"
               data-opt="${oi}"><kbd>${oi + 1}</kbd> ${t}</button>`).join('')}</div></div>`
-        : `<div class="er-f"><span>${optsLabel} <em class="er-hint">— click a number to make it the answer</em></span>
+        : `<div class="er-f"><span>${optsLabel} <em class="er-hint">Press a number to make it the answer</em></span>
             <div class="er-opts">${(q.options || []).map((o, oi) => `
               <div class="er-opt${oi === q.answer ? ' is-key' : ''}">
-                <button type="button" class="er-opt-n" data-opt="${oi}" title="Make this the answer">${oi + 1}</button>
+                <button type="button" class="er-opt-n" data-opt="${oi}" aria-pressed="${oi === q.answer}" title="Make this the answer">${oi + 1}</button>
                 <textarea data-o="${oi}" rows="1">${esc(o)}</textarea>
-                ${oi === q.answer ? '<span class="er-opt-tick" aria-label="the answer">✓</span>' : ''}
+                ${oi === q.answer ? `<span class="er-opt-tick">${Icon.svg('check')} Answer</span>` : ''}
               </div>`).join('')}</div></div>`;
       if (kind === 'SBA') return `
         ${field('stem', 'Scenario', q.stem)}
-        ${field('lead', 'Lead-in — the question being asked', q.lead, {
+        ${field('lead', 'Lead-in, the question being asked', q.lead, {
           ph: 'e.g. Which finding MOST reliably indicates…?',
           empty: 'No lead-in: the candidate is shown the scenario with no question.' })}
         ${optsHTML}
@@ -3210,7 +3239,6 @@
        rather than imagining it. */
     function previewHTML() {
       const q = questions[i], kind = kindOf[i];
-      const L = 'ABCDEFGHIJKLMNOPQRST';
       if (kind === 'OSCE') return `
         <p class="er-pv-stem">${esc(q.stem)}</p>
         <ul class="er-pv-pts">${String(q.rationale || '').split('\n').filter(Boolean).map(p =>
@@ -3221,31 +3249,41 @@
         ${kind === 'TF' && q.lead ? `<p class="er-pv-lead">${esc(q.lead)}</p>` : ''}
         <p class="er-pv-stem">${esc(q.stem || '')}</p>
         ${kind === 'SBA' && q.lead ? `<p class="er-pv-lead">${esc(q.lead)}</p>` : ''}
-        <ol class="er-pv-opts">${(q.options || []).map((o, oi) => `
-          <li class="${oi === q.answer ? 'is-key' : ''}"><span>${kind === 'TF' ? '' : L[oi]}</span>${esc(o)}${oi === q.answer ? ' <b>✓</b>' : ''}</li>`).join('')}</ol>
+        <ol class="er-pv-opts${kind === 'TF' ? ' is-tf' : ''}">${(q.options || []).map((o, oi) => `
+          <li class="${oi === q.answer ? 'is-key' : ''}">${kind === 'SBA' ? `<span>${L[oi]}</span>` : ''}${esc(o)}${oi === q.answer ? ` <b>${Icon.svg('check')}</b>` : ''}</li>`).join('')}</ol>
         ${q.rationale ? `<p class="er-pv-rat">${esc(q.rationale)}</p>` : ''}
-        ${q.hook ? `<p class="er-pv-hook">💡 ${esc(q.hook)}</p>` : ''}`;
+        ${q.hook ? `<p class="er-pv-hook"><b>Hook:</b> ${esc(q.hook)}</p>` : ''}`;
     }
+    const COPY_LABEL = `${Icon.svg('copy')} Copy question`;
     const paintPreview = () => { const pv = qHost.querySelector('#er-pv'); if (pv) pv.innerHTML = previewHTML(); };
 
     function paint() {
       view.querySelector('#er-count').textContent =
         `Question ${i + 1} of ${questions.length} · ${seen.size} read · ${questions.length - seen.size} to go`;
       view.querySelector('#er-bar').style.width = (seen.size / questions.length * 100) + '%';
+      const strip = view.querySelector('#er-strip');
+      strip.querySelectorAll('[data-go]').forEach((b, n) => {
+        b.classList.toggle('done', seen.has(n));
+        b.classList.toggle('current', n === i);
+        if (n === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      });
+      const cur = strip.children[i];
+      if (strip.scrollWidth > strip.clientWidth) strip.scrollLeft = cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2;
+      if (strip.scrollHeight > strip.clientHeight) strip.scrollTop = cur.offsetTop - strip.clientHeight / 2;
+      view.querySelector('#er-prev').disabled = i === 0;
+      view.querySelector('#er-next').textContent = i < questions.length - 1 ? 'Accept and go on' : 'Accept and finish';
       qHost.innerHTML = `
         <div class="er-grid">
-          <div class="card er-qcard">
-            <div class="er-qhead">
-              <span class="chip chip-${String(kindOf[i]).toLowerCase()}">${esc(kindOf[i])}</span>
-              <span class="er-qnum">${esc(kindOf[i])} ${questions[i].number}</span>
-              ${seen.has(i) ? '<span class="er-read">✓ read</span>' : ''}
-              ${kindOf[i] !== 'OSCE' ? `<button type="button" class="btn btn-ghost btn-sm er-copy" id="er-copy"
-                title="Copy the question${kindOf[i] === 'TF' ? ' and all its statements' : ' and its options'} — not the answer, explanation or hook — to paste into Gemini, NotebookLM, Claude or ChatGPT (C)">📋 Copy question</button>` : ''}
+          <div class="quiz-question er-qcard">
+            <div class="q-top">
+              <p class="q-number">${KIND_WORDS[kindOf[i]]} ${questions[i].number}${seen.has(i) ? ` <span class="er-read">${Icon.svg('check')} Read</span>` : ''}</p>
+              ${kindOf[i] !== 'OSCE' ? `<button type="button" class="q-tool er-copy" id="er-copy"
+                title="Copy the question${kindOf[i] === 'TF' ? ' and all its statements' : ' and its options'}, without the answer, explanation or hook, to paste into an AI model (C)">${COPY_LABEL}</button>` : ''}
             </div>
             ${fieldsHTML()}
           </div>
-          <aside class="card er-preview" aria-label="How a candidate sees it">
-            <p class="er-pv-kicker">How a candidate sees it</p>
+          <aside class="er-preview" aria-label="How a candidate sees it">
+            <h2 class="er-pv-kicker">How a candidate sees it</h2>
             <div id="er-pv">${previewHTML()}</div>
           </aside>
         </div>`;
@@ -3273,10 +3311,10 @@
       const text = Ecosystem.questionText(Quiz.snapshotQuestion(questions[i]));
       const ok = await Ecosystem.copyText(text);
       if (!btn || !btn.isConnected) return;
-      btn.textContent = ok ? '✓ Copied — paste it in' : '⚠ Press ⌘/Ctrl-C';
+      btn.innerHTML = ok ? `${Icon.svg('check')} Copied. Paste it in` : `${Icon.svg('warn')} Press Ctrl or ⌘ and C`;
       btn.classList.toggle('is-done', ok);
       clearTimeout(btn._t);
-      btn._t = setTimeout(() => { if (btn.isConnected) { btn.textContent = '📋 Copy question'; btn.classList.remove('is-done'); } }, 2200);
+      btn._t = setTimeout(() => { if (btn.isConnected) { btn.innerHTML = COPY_LABEL; btn.classList.remove('is-done'); } }, 2200);
     }
 
     function setAnswer(n) {
@@ -3287,15 +3325,24 @@
       src.answer = kindOf[i] === 'TF' ? n === 0 : n;
       rebuild(); paint(); touched();
     }
-    function move(d) {
-      const n = Math.min(questions.length - 1, Math.max(0, i + d));
-      if (n !== i) { save(); i = n; paint(); }
+    function goTo(n) {
+      n = Math.min(questions.length - 1, Math.max(0, n));
+      if (n === i) return;
+      save(); i = n; paint();
+      /* The next question starts at its top. On a long one the button that
+         brought you here is a screen below the first field. */
+      const top = qHost.getBoundingClientRect().top;
+      if (top < 0) window.scrollBy({ top: top - 90, behavior: 'instant' });
     }
+    const move = d => goTo(i + d);
     function accept() {
       seen.add(i);
       if (i < questions.length - 1) move(1); else { save(); paint(); offerSubmit(); }
     }
 
+    view.querySelector('#er-strip').addEventListener('click', e => {
+      const b = e.target.closest('[data-go]'); if (b) goTo(Number(b.dataset.go));
+    });
     view.querySelector('#er-prev').addEventListener('click', () => move(-1));
     view.querySelector('#er-next').addEventListener('click', accept);
 
@@ -3327,13 +3374,17 @@
     });
 
     function offerSubmit() {
+      const n = seen.size, all = questions.length, some = n < all;
       view.querySelector('#er-done').innerHTML = `
-        <div class="card er-submit" data-animate>
-          <h3 class="card-title">Read all ${questions.length}</h3>
-          <p class="muted">Submitting publishes the set: candidates can reach it from that moment, and the
-            ${questions.length} question${questions.length === 1 ? '' : 's'} count towards your tally.</p>
-          <button class="btn btn-gold" id="er-submit">Submit — publish this set</button>
+        <div class="er-submit${some ? ' is-part' : ''}">
+          <div>
+            <h2>${some ? `You have read ${n} of ${all}` : `You have read all ${all}`}</h2>
+            <p>${some ? `Submitting publishes the whole set, with ${all - n} unread. Only the ${n} you read count${n === 1 ? 's' : ''} towards your tally.`
+              : `Submitting publishes the set. Candidates can reach it straight away, and ${all === 1 ? 'the question counts' : `all ${all} questions count`} towards your tally.`}</p>
+          </div>
+          <button class="btn btn-gold" id="er-submit">Submit and publish</button>
         </div>`;
+      view.querySelector('#er-done').scrollIntoView({ block: 'center', behavior: 'instant' });
       view.querySelector('#er-submit').addEventListener('click', submit);
     }
     /* Submitting is allowed before the end, and says what it will do. An
@@ -3348,7 +3399,7 @@
         if (dirty) throw new Error('Your last change could not be saved, so the set was not published. Try again.');
         await Backend.submitReview(table, setId, [...seen].map(keyOf));
         try { Data.bustPapers?.(); OSCE?.bustStations?.(); } catch {}
-        msg.textContent = '✓ Published. Candidates can reach it now.';
+        msg.textContent = 'Published. Candidates can reach it now.';
         msg.className = 'dev-row-msg good';
         setTimeout(() => { location.hash = '#/editor/review'; }, 900);
       } catch (e) {
@@ -3360,64 +3411,73 @@
     paint();
   }
 
+  const PROPOSAL_WORDS = { pending: 'Waiting for the owner', approved: 'Approved', rejected: 'Not accepted' };
   async function renderEditorFlagged(user, active) {
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          <p class="kicker">EDITOR · FLAGGED QUESTIONS</p>
-          <h1 class="page-title">Answer what the cohort flagged</h1>
-          <p class="muted">Questions candidates flagged as wrong while practising, waiting for someone who can
-            judge them. Propose a corrected version — cite the guideline — and it goes to the site owner.
-            <strong>Nothing changes for anyone until they approve it</strong>, and approved fixes carry your name.</p>
-        </header>
+      <section class="page page-wide">
         ${editorSubnav(active)}
-        <div id="pr-mine"></div>
+        <header class="page-head" data-animate>
+          <h1 class="page-title">Answer what the cohort flagged</h1>
+          <p class="muted">Candidates marked these as wrong while practising. Suggest a corrected version and cite the
+            guideline. <strong>Nothing changes until the site owner approves it.</strong></p>
+        </header>
         <div id="pr-list" data-animate><p class="muted">Loading flagged questions…</p></div>
+        <div id="pr-mine"></div>
       </section>`;
     FX.viewIn(view);
+
+    const host = view.querySelector('#pr-list');
+    /* A TITLE DICTIONARY, NOT A BANK LISTING — so it stays unfiltered. This
+       list is read by the owner and may hold flags against any course's
+       paper; filtering it would show those rows a raw id instead of a
+       title, which is worse than showing a title from elsewhere. */
+    let papers = [];
+    try { papers = await Data.publishedPapers(); } catch { /* ids are shown instead */ }
+    const where = key => {
+      const [pid, kind, num] = String(key).split(':');
+      return { title: papers.find(p => p.id === pid)?.title || pid, place: `${kind ? kindLabel(kind) + ', question ' : 'Question '}${num || ''}` };
+    };
 
     // my earlier proposals + their status
     try {
       const mine = await Backend.listMyProposals();
       if (mine.length) {
         view.querySelector('#pr-mine').innerHTML = `
-          <div class="card" data-animate>
-            <details class="dev-collapse"><summary><span class="card-title">My proposals (${mine.length})</span><span class="dc-caret">▸</span></summary>
-              ${mine.map(m => `<p class="pr-mine-row"><span class="chip pr-st-${esc(m.status)}">${esc(m.status)}</span>
-                <code>${esc(m.questionKey)}</code> <span class="muted tiny">${new Date(m.created).toLocaleDateString()}</span></p>`).join('')}
-            </details>
-          </div>`;
+          <section class="card pr-mine" data-animate>
+            <h2 class="card-title">Your suggestions</h2>
+            ${mine.map(m => { const w = where(m.questionKey); return `<div class="pr-mine-row">
+                <p><strong>${esc(w.title)}</strong><span>${esc(w.place)}</span></p>
+                <time>${new Date(m.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</time>
+                <span class="chip pr-st-${esc(m.status)}">${esc(PROPOSAL_WORDS[m.status] || m.status)}</span></div>`; }).join('')}
+          </section>`;
       }
     } catch { /* optional */ }
 
-    const host = view.querySelector('#pr-list');
     let flags = [];
     try { flags = await Backend.listFlaggedDetails(); } catch (e) {
-      host.innerHTML = `<p class="bad">Could not load flagged questions — ${esc(e.message || e)}</p>`; return;
+      host.innerHTML = `<p class="bad">Could not load the flagged questions. ${esc(e.message || e)}</p>`; return;
     }
-    if (!flags.length) { host.innerHTML = `<p class="muted card" style="padding:20px">🎉 Nothing is flagged right now — the bank is clean. Flag any question you doubt while practising and it will appear here.</p>`; return; }
-
-    /* A TITLE DICTIONARY, NOT A BANK LISTING — so it stays unfiltered. This
-       list is read by the owner and may hold flags against any course's
-       paper; filtering it would show those rows a raw id instead of a
-       title, which is worse than showing a title from elsewhere. */
-    const papers = await Data.publishedPapers();
-    const titleOf = pid => papers.find(p => p.id === pid)?.title || pid;
-    host.innerHTML = flags.map((f, i) => {
-      const [pid, kind, num] = String(f.questionKey).split(':');
-      return `
-        <div class="dev-row card" data-pr="${i}">
-          <div class="dev-row-head">
-            <div>
-              <p class="dev-file">🚩 ${esc(titleOf(pid))} · <span class="chip chip-${(kind || 'sba').toLowerCase()}">${esc(kind)}</span> Q${num}</p>
-              ${(f.notes || []).length ? `<p class="muted tiny">Flagged because: ${f.notes.map(esc).join(' · ')}</p>` : '<p class="muted tiny">No reason given.</p>'}
+    if (!flags.length) {
+      host.innerHTML = `<div class="card er-empty">${Icon.tile('check', 'green')}
+        <h2 class="card-title">Nothing is flagged</h2>
+        <p class="muted">When a candidate doubts a question while practising, they flag it and it appears here.</p></div>`;
+      return;
+    }
+    host.innerHTML = flags.map((f, i) => { const w = where(f.questionKey); return `
+        <article class="card pr-flag" data-pr="${i}">
+          <div class="pr-flag-head">
+            ${Icon.tile('flag', 'orange')}
+            <div class="pr-flag-say">
+              <h2>${esc(w.title)}</h2>
+              <p>${esc(w.place)}</p>
             </div>
-            <button class="btn btn-gold btn-sm" data-pr-open="${i}">✎ Review &amp; propose a fix</button>
+            <button class="btn btn-ghost" data-pr-open="${i}" aria-expanded="false">Suggest a fix</button>
           </div>
-          <div class="qr-editor" data-pr-host="${i}"></div>
+          ${(f.notes || []).length ? f.notes.map(n => `<blockquote class="pr-why">${esc(n)}</blockquote>`).join('')
+            : '<p class="pr-none">No reason was given.</p>'}
+          <div data-pr-host="${i}"></div>
           <p class="dev-row-msg" data-pr-msg="${i}"></p>
-        </div>`;
-    }).join('');
+        </article>`; }).join('');
 
     flags.forEach((f, i) => {
       view.querySelector(`[data-pr-open="${i}"]`).addEventListener('click', () => openProposalEditor(f, i));
@@ -3426,8 +3486,11 @@
     async function openProposalEditor(f, i) {
       const hostEl = view.querySelector(`[data-pr-host="${i}"]`);
       const msg = view.querySelector(`[data-pr-msg="${i}"]`);
-      if (hostEl.dataset.open === '1') { hostEl.dataset.open = '0'; hostEl.innerHTML = ''; return; }
-      hostEl.dataset.open = '1';
+      const opener = view.querySelector(`[data-pr-open="${i}"]`);
+      const close = () => { hostEl.dataset.open = '0'; hostEl.innerHTML = ''; opener.textContent = 'Suggest a fix'; opener.setAttribute('aria-expanded', 'false'); };
+      if (hostEl.dataset.open === '1') { close(); return; }
+      hostEl.dataset.open = '1'; opener.textContent = 'Close'; opener.setAttribute('aria-expanded', 'true');
+      msg.textContent = '';
       hostEl.innerHTML = `<p class="muted">Loading question…</p>`;
       const [pid, kind, numS] = String(f.questionKey).split(':');
       let flat;
@@ -3437,34 +3500,36 @@
       } catch (e) { hostEl.innerHTML = `<p class="bad">${esc(e.message || e)}</p>`; return; }
       if (!flat) { hostEl.innerHTML = `<p class="bad">Question not found (it may have been fixed already).</p>`; return; }
       hostEl.innerHTML = `
-        <div class="qr-form">
-          ${flat.theme ? `<label>Theme<input type="text" data-p="theme" value="${esc(flat.theme)}"></label>` : ''}
-          <label>Stem<textarea data-p="stem">${esc(flat.stem)}</textarea></label>
-          ${flat.lead ? `<label>Lead-in<input type="text" data-p="lead" value="${esc(flat.lead)}"></label>` : ''}
-          <label>Options — one per line<textarea data-p="options" class="qr-options">${esc(flat.options.join('\n'))}</textarea></label>
-          <label>Correct answer
+        <div class="pr-form">
+          ${flat.theme ? `<label class="er-f"><span>Theme</span><textarea rows="1" data-p="theme">${esc(flat.theme)}</textarea></label>` : ''}
+          <label class="er-f"><span>${kind === 'TF' ? 'Statement' : 'Scenario'}</span><textarea data-p="stem">${esc(flat.stem)}</textarea></label>
+          ${flat.lead ? `<label class="er-f"><span>Lead-in</span><textarea rows="1" data-p="lead">${esc(flat.lead)}</textarea></label>` : ''}
+          <label class="er-f"><span>Options, one on each line</span><textarea data-p="options">${esc(flat.options.join('\n'))}</textarea></label>
+          <label class="er-f"><span>Correct answer</span>
             <select data-p="answer">${flat.options.map((o, oi) => `<option value="${oi}" ${oi === flat.answer ? 'selected' : ''}>${esc(String(o).slice(0, 80))}</option>`).join('')}</select></label>
-          <label>Rationale<textarea data-p="rationale">${esc(flat.rationale || '')}</textarea></label>
-          <label>Why is your version right? Cite the guideline (required)
-            <textarea data-p="note" placeholder="e.g. NICE NG133 (2023) recommends labetalol first-line…"></textarea></label>
-          <div class="qedit-btns">
-            <button class="btn btn-gold btn-sm" data-p="send">📤 Send to the owner for approval</button>
-          </div>
+          <label class="er-f"><span>Explanation</span><textarea data-p="rationale">${esc(flat.rationale || '')}</textarea></label>
+          <label class="er-f"><span>Why is your version right?</span>
+            <textarea data-p="note" placeholder="Such as: NICE NG133 (2023) recommends labetalol first-line"></textarea>
+            <small>Required. Cite the guideline. The owner decides on this.</small></label>
+          <button class="btn btn-gold" data-p="send">Send to the owner</button>
         </div>`;
+      hostEl.querySelectorAll('textarea').forEach(t => { grow(t); t.addEventListener('input', () => grow(t)); });
       const val = k => hostEl.querySelector(`[data-p="${k}"]`)?.value;
+      /* A box that wraps, for a field that is one line: Enter must not reach the bank. */
+      const oneLine = k => val(k)?.replace(/\s*\n\s*/g, ' ');
       hostEl.querySelector('[data-p="send"]').addEventListener('click', async ev => {
         const note = String(val('note') || '').trim();
-        if (note.length < 10) { msg.textContent = 'Please cite why your version is correct — the owner approves on that basis.'; msg.className = 'dev-row-msg bad'; return; }
+        if (note.length < 10) { msg.textContent = 'Say why your version is right, and cite the guideline.'; msg.className = 'dev-row-msg bad'; return; }
         const opts = String(val('options') || '').split('\n').map(x => x.trim()).filter(Boolean);
         if (opts.length < 2) { msg.textContent = 'Need at least 2 options.'; msg.className = 'dev-row-msg bad'; return; }
         ev.target.disabled = true;
         try {
           await Backend.submitProposal({ questionKey: f.questionKey, note,
-            proposed: { stem: val('stem'), lead: val('lead') || '', theme: val('theme') || '',
+            proposed: { stem: val('stem'), lead: oneLine('lead') || '', theme: oneLine('theme') || '',
               options: opts, answer: Math.min(Number(val('answer')) || 0, opts.length - 1), rationale: val('rationale') || '' } });
-          msg.textContent = '✓ Sent — the owner will review your proposal. Thank you for sharpening the bank.';
+          msg.textContent = 'Sent. The owner will look at your suggestion.';
           msg.className = 'dev-row-msg good';
-          hostEl.dataset.open = '0'; hostEl.innerHTML = '';
+          close();
         } catch (e) { msg.textContent = e.message || String(e); msg.className = 'dev-row-msg bad'; ev.target.disabled = false; }
       });
     }

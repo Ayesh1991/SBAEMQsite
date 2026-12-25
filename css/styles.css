@@ -1530,7 +1530,6 @@ summary::-webkit-details-marker { display: none; }
 .pr-st-pending  { background: rgba(var(--gold-rgb), .15); color: var(--amber); }
 .pr-st-approved { background: rgba(var(--good-rgb), .15); color: var(--good); }
 .pr-st-rejected { background: rgba(var(--bad-rgb), .15);  color: var(--bad); }
-.pr-mine-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: .86rem; }
 .qr-prop-body { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: rgba(var(--edge-rgb), .03); border: 1px solid rgba(var(--edge-rgb), .07); }
 .qr-prop-note { margin-bottom: 8px; color: var(--ink-2); }
 
@@ -6671,72 +6670,161 @@ body.sc-open { overflow: hidden; }
 .chip-tf { background: linear-gradient(135deg, var(--violet), var(--teal)); color: var(--on-accent); }
 
 /* ============================================================
-   v122 — the editor panel
+   THE EDITOR AREA (v154)
 
-   The sub-navigation holds one tab today and is drawn anyway: Question
-   review joins it next, and a tab strip that appears from nowhere reads
-   as a different page rather than the same one grown.
+   Three screens: the queue, one set, and the flagged questions. The set
+   uses the candidate's own question frame (.quiz-head, .palette-cell,
+   .quiz-foot), so what an editor checks looks like what they are checking.
    ============================================================ */
-.ed-subnav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
-.ed-tab { font-size: .85rem; padding: 8px 15px; border-radius: 999px;
-  border: 1px solid var(--hairline); background: var(--surface); color: var(--muted);
-  text-decoration: none; transition: color .14s ease, border-color .14s ease, background .14s ease; }
-.ed-tab:hover { color: var(--ink); }
-.ed-tab.is-on { color: var(--ink); font-weight: 650;
-  border-color: var(--teal); background: var(--gold-wash, rgba(var(--teal-rgb), .1)); }
 
-/* ============================================================
-   v123 — question review
-
-   The surface an editor spends hours in. Everything here is in service of
-   one thing: getting through a set without touching the mouse.
-   ============================================================ */
-.er-card { display: block; text-decoration: none; padding: 18px 20px; margin-bottom: 12px; }
-.er-card:hover { border-color: var(--teal); }
-.er-card h3 { margin: 8px 0 4px; }
+/* ---- the queue ---- */
+.er-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 22px 0; }
+.er-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; margin-top: 18px; }
+.er-card { display: flex; flex-direction: column; padding: 18px; border-radius: var(--radius); background: var(--surface); color: var(--ink);
+  border: 1px solid var(--hairline); box-shadow: var(--shadow-sm); transition: .18s ease; }
+.er-card:hover { transform: translateY(-3px); border-color: rgba(var(--teal-rgb), .5); box-shadow: var(--shadow); }
 .er-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.er-status { font-size: .68rem;
-  color: var(--muted); font-weight: 700; }
+.er-card-top .ico-tile { width: 44px; height: 44px; border-radius: 13px; }
+.er-card h3 { font-size: 1.12rem; line-height: 1.3; font-weight: 700; margin: 14px 0 4px; }
+.er-card-say { font-size: .92rem; color: var(--ink-2); }
+.er-card-foot { margin-top: auto; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .88rem; color: var(--ink-3); }
+.er-card-foot b { display: inline-flex; align-items: center; gap: 6px; color: var(--teal); font-size: .94rem; }
+.er-card-foot .ico { width: 18px; height: 18px; }
+.er-status { padding: 3px 12px; border-radius: 999px; font-size: .82rem; font-weight: 700; background: var(--surface-2); color: var(--ink-2); }
+.er-status.is-part { background: rgba(var(--gold-rgb), .15); color: var(--gold); }
+.er-empty { text-align: center; padding: 40px 24px; }
+.er-empty .ico-tile { margin: 0 auto 14px; }
+.er-everyone { margin-bottom: 20px; padding: 6px 20px; }
+.er-everyone summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; font-weight: 600; }
+.er-everyone summary::-webkit-details-marker { display: none; }
+.er-everyone[open] .cs-caret { transform: rotate(90deg); }
+.er-row { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid var(--hairline); font-size: .96rem; }
 
-.er-tally { max-width: 460px; }
-.er-mine { font-size: 1.5rem; margin: 4px 0 10px; }
-.er-mine strong { color: var(--gold); }
-.er-row { display: flex; justify-content: space-between; gap: 14px; margin: 5px 0; font-size: .88rem; }
+/* ---- one set ---- */
+.quiz-shell.er-set { max-width: 1280px; }
+.quiz-head .page-title { font-size: clamp(1.05rem, 2vw, 1.3rem); line-height: 1.3; font-weight: 700; letter-spacing: 0; margin: 0; color: inherit; overflow-wrap: anywhere; }
+.er-count { font-size: .92rem; font-variant-numeric: tabular-nums; }
+/* Where the save stands, always. The header is a fixed gradient, so these
+   are fixed colours too; the failed save is the one that shouts. */
+.er-save { padding: 8px 16px; border-radius: 999px; background: #1d1f63; color: #fff; font-size: .92rem; font-weight: 600; white-space: nowrap; }
+.er-save[data-state="pending"] { background: #fff; color: #3d33b8; }
+.er-save[data-state="error"] { background: var(--bad-fill); font-weight: 700; }
+/* Every question in the set, one press away: read ones are tinted. */
+.er-strip { display: flex; flex-wrap: wrap; gap: 6px; max-height: 110px; overflow-y: auto; margin: 16px -4px 0; padding: 4px; }
+.er-strip .palette-cell { flex: 0 0 48px; background: var(--surface); }
+.er-strip .palette-cell.done { background: rgba(var(--good-rgb), .17); color: var(--good); }
+.er-strip .palette-cell.current { color: var(--ink); }
 
-/* The question itself. Every field is already an input: there is no edit
-   mode to enter, and so no mode to forget you are in. */
-.er-help kbd { font: inherit; font-size: .78rem; padding: 2px 6px; border-radius: 5px;
-  border: 1px solid var(--hairline); background: var(--surface); }
-.er-progress { height: 4px; border-radius: 999px; background: var(--hairline); overflow: hidden; margin: 4px 0 10px; }
-.er-progress span { display: block; height: 100%; width: 0;
-  background: var(--gold); transition: width .25s ease; }
-.er-count { font-size: .82rem; color: var(--muted); margin: 0 0 14px; }
-.er-qcard { padding: 20px; }
-.er-qhead { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.er-read { font-size: .72rem; color: var(--gold); font-weight: 700; }
-.er-f { display: grid; gap: 6px; margin-bottom: 16px; }
-.er-f > span { font-size: .74rem;
-  color: var(--muted); font-weight: 700; }
-.er-f textarea, .er-f input { font: inherit; width: 100%; padding: 10px 12px;
-  border-radius: 10px; border: 1px solid var(--hairline);
-  background: var(--surface); color: var(--ink); resize: vertical; }
-.er-opts { display: grid; gap: 8px; }
-/* The whole row is the target for choosing, and the text inside it stays
-   editable — so picking the answer and fixing its wording are the same
-   two seconds, not two trips. */
-.er-opt { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px;
-  border-radius: 10px; border: 1px solid var(--hairline); background: transparent;
-  cursor: pointer; text-align: left; }
-.er-opt input { border: none; background: transparent; padding: 6px 2px; }
-.er-opt-n { flex: 0 0 24px; height: 24px; display: grid; place-items: center;
-  border-radius: 7px; font-size: .74rem; font-weight: 700;
-  background: var(--hairline); color: var(--muted); }
-.er-opt.is-key { border-color: var(--teal);
-  background: var(--gold-wash, rgba(var(--teal-rgb), .1)); }
-.er-opt.is-key .er-opt-n { background: var(--teal); color: var(--on-accent); }
-.er-nav { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; }
-.er-submit { border-color: var(--gold); }
-@media (max-width: 560px) { .er-nav { flex-direction: column-reverse; } .er-nav .btn { width: 100%; } }
+.er-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 16px; }
+.er-grid .er-qcard { padding: clamp(16px, 2.4vw, 28px); }
+.er-qcard .q-number { display: flex; align-items: center; }
+.er-read { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; color: var(--good); }
+.er-read .ico { width: 18px; height: 18px; }
+.er-copy.is-done { color: var(--good); border-color: rgba(var(--good-rgb), .5); }
+.er-f { display: grid; gap: 7px; margin-bottom: 18px; min-width: 0; }
+.er-f:last-child { margin-bottom: 0; }
+.er-f > span { font-size: .94rem; font-weight: 600; color: var(--ink-2); }
+.er-f textarea, .er-f input, .er-f select { font: inherit; width: 100%; min-height: 48px; padding: 11px 14px; border-radius: 13px;
+  border: 1px solid rgba(var(--edge-rgb), .2); background: var(--surface); color: var(--ink); }
+/* Boxes grow to their text (js grows them), so nothing hides behind a
+   scrollbar — the explanation used to be cut off mid-sentence. */
+.er-f textarea { resize: none; overflow: hidden; line-height: 1.55; }
+.er-f small { font-size: .88rem; color: var(--ink-3); line-height: 1.45; }
+.er-hint { font-style: normal; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
+/* A field several questions share says so, because changing it for one
+   changes them all. */
+.er-shared { display: inline-block; white-space: nowrap; font-style: normal; font-weight: 600; margin-left: 6px; padding: 2px 10px; border-radius: 999px; font-size: .84rem;
+  background: rgba(var(--blue-rgb), .13); color: var(--blue); }
+.er-f.is-empty textarea { border-color: rgba(var(--gold-rgb), .6); }
+.er-f small.er-warn { color: var(--gold); font-weight: 600; }
+
+/* Options: the number chooses the answer, the text is edited in place, so
+   picking the answer and fixing its wording are one trip. */
+.er-opts { display: grid; gap: 9px; }
+.er-opt { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 14px; border: 2px solid var(--hairline); background: var(--surface); }
+.er-opt:focus-within { border-color: rgba(var(--teal-rgb), .6); }
+.er-opt textarea, :root[data-theme="light"] .er-opt textarea { flex: 1; min-width: 0; min-height: 0; border: 0; background: transparent; box-shadow: none; padding: 7px 2px; line-height: 1.45; }
+.er-opt textarea:focus, .er-opt textarea:focus-visible { outline: none; }
+.er-opt-n { flex: none; width: 44px; height: 44px; border: 0; border-radius: 11px; display: grid; place-items: center; cursor: pointer;
+  font: inherit; font-weight: 800; background: var(--surface-2); color: var(--ink-2); }
+.er-opt-n:hover { background: var(--good-fill); color: #fff; }
+.er-opt.is-key { border-color: var(--good); background: rgba(var(--good-rgb), .1); }
+.er-opt.is-key .er-opt-n { background: var(--good-fill); color: #fff; }
+.er-opt-tick { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .88rem; font-weight: 700; color: var(--good); }
+.er-opt-tick .ico { width: 18px; height: 18px; }
+.er-tf { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.er-tfb { min-height: 56px; padding: 10px 14px; border-radius: 14px; border: 2px solid var(--hairline); background: var(--surface); color: var(--ink);
+  font: inherit; font-weight: 700; cursor: pointer; }
+.er-tfb:hover { border-color: rgba(var(--teal-rgb), .6); }
+.er-tfb kbd { margin-right: 6px; }
+.er-tfb.is-key { border-color: var(--good); background: rgba(var(--good-rgb), .12); color: var(--good); }
+
+/* The candidate's view: what the quiz will actually draw. */
+.er-preview { position: sticky; top: calc(var(--top-h) + 20px); max-height: calc(100vh - var(--top-h) - 130px); overflow: auto;
+  padding: 20px 22px; border-radius: var(--radius); border: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--shadow); }
+.er-pv-kicker { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); font-size: 1rem; font-weight: 700; }
+.er-pv-theme { margin: 0 0 2px; font-weight: 700; color: var(--blue); }
+.er-pv-instr { margin: 0 0 12px; font-size: .94rem; color: var(--ink-2); }
+.er-pv-stem { margin: 0 0 12px; line-height: 1.6; }
+.er-pv-lead { margin: 0 0 14px; font-weight: 700; line-height: 1.45; }
+.er-pv-opts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 7px; }
+.er-pv-opts.is-tf { grid-template-columns: 1fr 1fr; }
+.er-pv-opts li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 13px; border-radius: 12px; border: 2px solid var(--hairline); font-size: .96rem; font-weight: 600; line-height: 1.4; }
+.er-pv-opts li > span { flex: none; color: var(--ink-3); font-weight: 800; }
+.er-pv-opts li.is-key { border-color: var(--good); background: rgba(var(--good-rgb), .1); }
+.er-pv-opts li b { margin-left: auto; color: var(--good); display: flex; }
+.er-pv-opts li .ico { width: 18px; height: 18px; }
+.er-pv-rat { margin: 0 0 12px; font-size: .96rem; line-height: 1.6; color: var(--ink-2); }
+.er-pv-hook { margin: 0; padding: 12px 15px; border-radius: 12px; font-size: .96rem; line-height: 1.5; background: rgba(var(--teal-rgb), .1); }
+.er-pv-pts { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: .96rem; line-height: 1.5; }
+.er-pv-pts li.is-head { list-style: none; margin: 8px 0 0 -20px; font-weight: 700; color: var(--ink-2); }
+
+.er-help { margin-top: 14px; font-size: .9rem; }
+.er-help kbd, .er-tfb kbd { font: inherit; font-size: .84rem; padding: 1px 7px; border-radius: 6px; border: 1px solid rgba(var(--edge-rgb), .2); background: var(--surface); color: var(--ink-2); }
+
+/* the end of a set */
+.er-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; margin-top: 16px; padding: 22px 24px;
+  border-radius: var(--radius); border: 1px solid rgba(var(--good-rgb), .4); background: linear-gradient(rgba(var(--good-rgb), .13), rgba(var(--good-rgb), .13)), var(--surface); }
+.er-submit.is-part { border-color: rgba(var(--gold-rgb), .45); background: linear-gradient(rgba(var(--gold-rgb), .12), rgba(var(--gold-rgb), .12)), var(--surface); }
+.er-submit > div { flex: 1 1 320px; }
+.er-submit h2 { font-size: 1.2rem; font-weight: 700; margin-bottom: 4px; }
+.er-submit p { color: var(--ink-2); max-width: 62ch; }
+
+/* A form is longer than a question, so on a computer too the way forward
+   stays on screen; the floating buttons rise to clear it. */
+@media (min-width: 901px) {
+  .er-set .quiz-foot { position: sticky; bottom: 0; z-index: 20; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--hairline); }
+  body:has(.er-set .quiz-foot) { --dock-b: 96px; }
+}
+@media (max-width: 1000px) {
+  .er-grid { grid-template-columns: minmax(0, 1fr); }
+  .er-preview { position: static; max-height: none; }
+}
+@media (max-width: 900px) {
+  .er-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .er-help { display: none; }
+}
+@media (max-width: 640px) {
+  .er-stats { gap: 10px; }
+  .er-stats .stat-tile { flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; }
+  .er-hint { display: block; margin-left: 0; }
+  .er-submit .btn { width: 100%; }
+}
+
+/* ---- flagged questions ---- */
+.pr-flag { margin-top: 14px; }
+.pr-flag-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.pr-flag-say { flex: 1 1 200px; min-width: 0; }
+.pr-flag-say h2 { font-size: 1.12rem; font-weight: 700; line-height: 1.3; }
+.pr-flag-say p, .pr-none { color: var(--ink-2); font-size: .94rem; }
+.pr-why { margin: 14px 0 0; padding: 12px 16px; border-radius: 13px; background: rgba(var(--gold-rgb), .1); line-height: 1.55; }
+.pr-none { margin-top: 14px; }
+.pr-form { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--hairline); }
+.pr-flag .dev-row-msg:empty { display: none; }
+.pr-mine { margin-top: 26px; }
+.pr-mine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.pr-mine-row p { flex: 1 1 220px; min-width: 0; } .pr-mine-row p span { display: block; font-size: .9rem; color: var(--ink-2); }
+.pr-mine-row time { font-size: .9rem; color: var(--ink-3); }
 
 /* ============================================================
    v124 — groups: a wall that belongs to one
@@ -6968,78 +7056,6 @@ body.ad-open { overflow: hidden; }
 /* ---------- OSCE topic export (v144) ---------- */
 .os-topics-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; }
 
-/* ---------- the editor's review screen, v145 ----------
-   Wider than a reading page, because it is two things side by side: the
-   question as stored, and the question as a candidate will see it. */
-.er-set.er-wide { max-width: 1240px; }
-.er-statusrow { display: flex; align-items: center; gap: 14px; }
-.er-statusrow .er-progress { flex: 1; margin: 4px 0; }
-/* Where the save stands, always. Quiet when all is well; the two states
-   that need the editor's attention are the two that are coloured. */
-.er-save { font-size: .74rem; white-space: nowrap; color: var(--muted); }
-.er-save[data-state="saved"]::before { content: '✓ '; color: var(--good); }
-.er-save[data-state="pending"] { color: var(--gold); }
-.er-save[data-state="saving"] { color: var(--muted); }
-.er-save[data-state="error"] { color: var(--bad-soft); font-weight: 700; }
-
-.er-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.er-preview { position: sticky; top: calc(var(--top-h) + 20px); padding: 18px 20px; max-height: calc(100vh - 110px); overflow: auto; }
-@media (max-width: 1000px) {
-  .er-grid { grid-template-columns: 1fr; }
-  .er-preview { position: static; max-height: none; }
-}
-.er-qnum { font-size: .74rem; color: var(--muted); }
-
-/* Boxes grow to their text (js grows them), so nothing hides behind a
-   scrollbar — the explanation used to be cut off mid-sentence. */
-.er-f textarea { resize: none; overflow: hidden; line-height: 1.5; min-height: 42px; }
-.er-f small { font-size: .74rem; color: var(--muted); line-height: 1.4; }
-.er-f small code { font-size: .9em; }
-.er-hint { font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
-/* A field several questions share says so, because changing it for one
-   changes them all. */
-.er-shared { font-style: normal; font-weight: 600; letter-spacing: 0; text-transform: none;
-  margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: .7rem;
-  background: rgba(var(--violet-rgb), .16); color: var(--violet); }
-.er-f.is-empty textarea { border-color: rgba(var(--gold-rgb), .55); }
-.er-warn { color: var(--gold) !important; }
-
-/* Options: the number chooses the answer, the text is edited in place. */
-.er-opt { align-items: flex-start; cursor: default; padding: 6px 10px 6px 6px; }
-.er-opt textarea { flex: 1; border: none; background: transparent; padding: 4px 2px; min-height: 0;
-  font: inherit; color: var(--ink); resize: none; overflow: hidden; line-height: 1.45; }
-.er-opt textarea:focus { outline: none; }
-.er-opt:focus-within { border-color: var(--ink-3); }
-.er-opt-n { border: none; cursor: pointer; margin-top: 2px; }
-.er-opt-n:hover { background: var(--teal); color: var(--on-accent); }
-.er-opt-tick { color: var(--gold); font-weight: 700; margin-top: 4px; }
-
-.er-tf { display: flex; gap: 10px; }
-.er-tfb { flex: 1; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--hairline);
-  background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
-.er-tfb kbd { font-size: .72rem; opacity: .6; margin-right: 4px; }
-.er-tfb.is-key { border-color: var(--teal); background: var(--gold-wash, rgba(var(--teal-rgb), .1)); }
-
-/* The candidate's view: what the quiz will actually draw. */
-.er-pv-kicker { margin: 0 0 12px; font-size: .7rem;
-  color: var(--muted); font-weight: 700; }
-.er-pv-theme { margin: 0 0 4px; font-weight: 700; }
-.er-pv-instr { margin: 0 0 10px; font-size: .88rem; color: var(--muted); font-style: italic; }
-.er-pv-stem { margin: 0 0 10px; line-height: 1.55; }
-.er-pv-lead { margin: 0 0 12px; font-weight: 700; line-height: 1.45; }
-.er-pv-opts { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
-.er-pv-opts li { display: flex; gap: 10px; padding: 8px 10px; border-radius: 9px;
-  border: 1px solid var(--hairline); font-size: .9rem; line-height: 1.4; }
-.er-pv-opts li > span { font-weight: 700; color: var(--muted); min-width: 1ch; }
-.er-pv-opts li.is-key { border-color: var(--good); background: rgba(var(--good-rgb), .08); }
-.er-pv-opts li b { margin-left: auto; color: var(--good); }
-.er-pv-rat { margin: 0 0 10px; font-size: .88rem; line-height: 1.55; color: var(--ink-2, var(--muted)); }
-.er-pv-hook { margin: 0; padding: 8px 12px; border-radius: 9px; font-size: .86rem;
-  background: rgba(var(--gold-rgb), .1); color: var(--gold); }
-.er-pv-pts { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: .9rem; }
-.er-pv-pts li.is-head { list-style: none; margin: 8px 0 0 -18px; font-weight: 700;
-  font-size: .74rem; color: var(--muted); }
-
 /* ---------------- sign-in kit (v147) ---------------- */
 
 .ak-pw { position: relative; }
@@ -7078,8 +7094,7 @@ body.ad-open { overflow: hidden; }
 .ak-check span { text-transform: none; letter-spacing: 0; font-size: 0.88rem; color: var(--ink-2); margin: 0; }
 
 /* ---------------- copy question, T/F marks (v148) ---------------- */
-.er-qhead .er-copy { margin-left: auto; }
-.er-copy.is-done, .qedit-actions .is-done { color: var(--teal); border-color: var(--teal); }
+.qedit-actions .is-done { color: var(--teal); border-color: var(--teal); }
 .tf-marks { margin-top: 22px; }
 .tf-marks-table td, .tf-marks-table th { text-align: center; }
 .tf-marks-table td:first-child, .tf-marks-table th:first-child { text-align: left; }

@@ -1359,6 +1359,27 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v154 — The Editor area (redesign, stage 4 of 4, first half)
+
+The review queue, the screen for one set, and the flagged questions. How a
+question is saved, approved and published is unchanged.
+
+- **The queue** has counts, a search and a filter that survives opening a
+  set and coming back, and names courses instead of printing their ids.
+- **One set uses the candidate's own question frame**, so an editor checks
+  a question in the shape it will be sat in. Every question is one press
+  away, and going there saves the one you left. Going somewhere is not
+  reading it: only Accept counts.
+- **A part-read set says how much is unread** next to the publish button.
+- **The tally stopped at a thousand.** The live read was not paged, and it
+  is the number editors are paid by. It also named every colleague by a
+  database id, because an editor cannot list accounts; names now come from
+  the directory. No reviews were lost, only miscounted on screen.
+- **The contrast audit can press things** (`route@@selector`), so the
+  submit panel and the correction form are measured too.
+
+Still to come: the Developer area.
+
 ## v153 — The candidate's pages (redesign, stage 3 of 4)
 
 Landing, dashboard, library, paper, question, results, OSCE bank and
@@ -1384,7 +1405,7 @@ keys, marks, sessions, course scoping — are untouched.
 - **The contrast audit now opens answered questions**, a T/F list and a
   dashboard with history. It had only ever seen untouched ones.
 
-Still to come: the Editor and Developer areas (4). The inner OSCE pages
+The Editor area followed in v154; the Developer area is still to come. The inner OSCE pages
 (station, live run, result), essays, cases and Studio have the new colours
 and controls from v152 but not a new layout.
 

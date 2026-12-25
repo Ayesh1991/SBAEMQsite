@@ -32,7 +32,9 @@ export const ROUTES = [
   '#/', '#/auth', '#/dashboard', '#/library', '#/paper/ca-paper', '#/quiz/ca-paper/SBA/study', '#/quiz/ca-paper/SBA/exam',
   '#/paper/ca-mid', '#/quiz/ca-mid/SBA/study', '#/quiz/ca-mid/EMQ/study', '#/quiz/ca-mid/TF/study',
   '#/results/LAST', '#/osce', '#/osce/station/ca-osce', '#/cards', '#/cards/ca-deck', '#/cases',
-  '#/library/essay', '#/studio', '#/editor', '#/review', '#/profile', '#/subscription', '#/billing',
+  '#/library/essay', '#/studio', '#/editor', '#/editor/flagged@@[data-pr-open="0"]', '#/editor/review/osce_stations/ca-osce',
+  '#/editor/review/papers/ca-mid', '#/editor/review/papers/ca-mid@@[data-go="3"]', '#/editor/review/papers/ca-mid@@[data-go="7"]@@#er-next',
+  '#/review', '#/profile', '#/subscription', '#/billing',
   '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
   '#/dev/ads', '#/dev/billing', '#/dev/review', '#/dev/ai', '#/dev/settings', '#/dev/remake'
 ];
@@ -176,8 +178,18 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
   const results = [];
   const broken = [], read = {};
   const visit = async (route, on = page) => {
-    await on.goto(base + '/index.html' + route, { waitUntil: 'domcontentloaded' });
+    /* 'route@@selector' opens the page and then presses something, for a
+       state that only exists after a press. A press that misses is a page
+       that was not measured, so it counts as broken. */
+    const [hash, ...press] = route.split('@@');
+    /* Two states of one address differ only here, and a goto that changes
+       nothing but the hash does not reload. */
+    await on.goto(base + '/index.html?r=' + Math.random() + hash, { waitUntil: 'domcontentloaded' });
     await on.waitForTimeout(1600);
+    for (const sel of press) {
+      await on.click(sel, { timeout: 5000 }).catch(() => broken.push(route + ' (nothing to press)'));
+      await on.waitForTimeout(700);
+    }
     if (await on.evaluate(() => /^Something went wrong/.test(document.querySelector('#view h1')?.textContent || ''))) broken.push(route);
     const shown = await on.evaluate(() => document.documentElement.getAttribute('data-theme') || 'dark');
     if (shown !== theme) broken.push(route + ' (drawn in the ' + shown + ' theme)');
@@ -239,6 +251,15 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
         detail: [{ chosen: 1, isCorrect: false }, { chosen: 1, isCorrect: true }] }).catch(() => null);
     }
     window.__lastAttempt = a && (a.attemptId || a.id);
+    /* Something in each part of the Editor area: a set half read, a flag
+       with a reason, a suggestion in every state, and a second reviewer. */
+    const store = Object.keys(localStorage).find(k => /published$/.test(k)).replace('published', '');
+    const put = (k, v) => localStorage.setItem(store + k, JSON.stringify(v)), get = k => JSON.parse(localStorage.getItem(store + k) || '[]');
+    const papers = get('published'); papers.find(x => x.id === 'ca-paper').review_status = 'in_review'; put('published', papers);
+    put('qedits', { 'ca-paper:SBA:1': { flagged: true, flag_note: 'Two options are right.' } });
+    for (const n of [1, 2, 3]) await Backend.submitProposal({ questionKey: 'ca-mid:SBA:' + n, proposed: {}, note: 'NICE' });
+    put('proposals', get('proposals').map((x, n) => ({ ...x, status: ['pending', 'approved', 'rejected'][n] })));
+    put('questionreviews', [{ questionKey: 'a', reviewedBy: 'someone' }, { questionKey: 'b', reviewedBy: (await Backend.currentUser()).id }]);
     /* The catalogue is cached on the device for fifteen minutes, and it was
        cached before the paper above existed. */
     Data.bustPapers();

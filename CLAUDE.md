@@ -403,6 +403,17 @@ write `{ text, marks }`.
 - **The exam date goes through `paintDays`/`examWords`**: a date gone by
   shows no number.
 
+## The Editor area (v154)
+
+- **A set is drawn in the candidate's frame** (`.quiz-head`,
+  `.palette-cell`, `.quiz-foot`). Its rules are one block in the
+  stylesheet, "THE EDITOR AREA"; there used to be two, and they disagreed.
+- **Moving to a question is not reading it.** Only `accept()` adds to
+  `seen`, because `seen` is what an editor is credited for.
+- **`reviewCounts()` is paged** and names people through `whoIs()`. Any
+  read that can pass 1000 rows goes through `pageAll()` with a full order.
+- **A state that needs a press** is audited as `'#/route@@selector'`.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -418,7 +429,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 54 files, summarised
+npm test                                       # all 55 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
