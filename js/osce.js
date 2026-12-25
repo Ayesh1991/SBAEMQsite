@@ -1073,14 +1073,11 @@ const OSCE = (() => {
 
     body.innerHTML = `
       <div class="os-hero" data-animate>
-        <div class="os-hero-glow" aria-hidden="true"></div>
-        <p class="kicker">SPOKEN CLINICAL EXAMINATION</p>
         <h1 class="page-title">OSCE stations</h1>
-        <p class="muted">Fifteen minutes, spoken out loud, marked against the real scheme. Read the scenario, start the
-          clock, and answer each question as you would to an examiner. Everything is recorded so you can hear yourself
-          back — the fastest way to find out that you ramble.</p>
+        <p>Fifteen minutes, spoken out loud, and marked against the real scheme. Read the scenario, start the clock,
+          and answer as you would to an examiner. Your answers are recorded so you can hear yourself back.</p>
         <div class="os-hero-acts">
-          <a class="btn btn-gold" href="#/osce/sim">🎓 Exam simulator — several stations back to back</a>
+          <a class="btn btn-white" href="#/osce/sim">Sit several stations in a row</a>
         </div>
       </div>
 
@@ -1093,9 +1090,9 @@ const OSCE = (() => {
 
       <div class="es-search-wrap" data-animate>
         <div class="es-search-row">
-          <span class="es-search-ico">🔎</span>
+          <span class="es-search-ico">${Icon.svg('search')}</span>
           <input type="search" id="os-search" class="es-search" autocomplete="off" spellcheck="false"
-            placeholder="Search stations — e.g. HELLP, sepsis, shoulder dystocia, consent">
+            placeholder="Search stations, such as sepsis or consent">
           <button class="es-search-x" id="os-search-x" hidden aria-label="Clear search">✕</button>
         </div>
         <p class="muted tiny es-search-hint">Searches the topic, the scenario and every marking point across all
@@ -1594,14 +1591,14 @@ const OSCE = (() => {
         </span>
         <div class="os-card-top">
           <span class="os-card-time">${minsOf(st)} min</span>
-          ${st.image_count ? `<span class="os-card-img" title="${st.image_count} image${st.image_count === 1 ? '' : 's'} — a CTG, a partogram or a scan">🖼 ${st.image_count}</span>` : ''}
+          ${st.image_count ? `<span class="os-card-img" title="${st.image_count} image${st.image_count === 1 ? '' : 's'} — a CTG, a partogram or a scan">${st.image_count} image${st.image_count === 1 ? '' : 's'}</span>` : ''}
           ${cl ? `<span class="os-card-coll">${esc(cl)}</span>` : ''}
-          ${best != null ? `<span class="os-card-best ${best >= (st.pass_mark_percent || 70) ? 'good' : 'bad'}">best ${best}%</span>` : ''}
+          ${best != null ? `<span class="os-card-best ${best >= (st.pass_mark_percent || 70) ? 'good' : 'bad'}">Best ${best}%</span>` : ''}
         </div>
         <h3>${esc(st.topic || st.id)}</h3>
         <span class="os-card-why" hidden></span>
         <p class="os-card-sc">${esc(st.scenario || '')}</p>
-        ${st.created_by_name ? `<p class="os-card-by">✍️ written by ${esc(st.created_by_name)}</p>` : ''}
+        ${st.created_by_name ? `<p class="os-card-by">Written by ${esc(st.created_by_name)}</p>` : ''}
         <div class="os-card-foot">
           <span>${n} question${n === 1 ? '' : 's'} · ${marksOf(st)} marks</span>
         </div>
@@ -2687,7 +2684,7 @@ const OSCE = (() => {
       </header>
       <div class="es-search-wrap" data-animate>
         <div class="es-search-row">
-          <span class="es-search-ico">🔎</span>
+          <span class="es-search-ico">${Icon.svg('search')}</span>
           <input type="search" id="oe-find" class="es-search" autocomplete="off"
             placeholder="Find the station to edit — e.g. HELLP, cord prolapse">
         </div>

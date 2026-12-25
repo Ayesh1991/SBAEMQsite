@@ -104,7 +104,7 @@ say('the library lists the published deck', lib.names.some(n => /Published revis
 /* THE POINT OF THE SPLIT. */
 say('  and not the one built from a mock', !lib.names.some(n => /Mock 7/.test(n)), lib.names.join(', '));
 /* The counts are counts of what is shown, so they move with it. */
-say('  and says one deck, not two', /\b1\s*Decks/.test(lib.summary), lib.summary);
+say('  and says one deck, not two', /\b1\s*Decks?\b/.test(lib.summary), lib.summary);
 
 await page.goto(B + '/index.html?r=' + Math.random() + '#/mistakes', { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2600);

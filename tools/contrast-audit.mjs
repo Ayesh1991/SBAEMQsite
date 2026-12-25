@@ -30,6 +30,7 @@ import { launch } from './tests/browser.mjs';
 
 export const ROUTES = [
   '#/', '#/auth', '#/dashboard', '#/library', '#/paper/ca-paper', '#/quiz/ca-paper/SBA/study', '#/quiz/ca-paper/SBA/exam',
+  '#/paper/ca-mid', '#/quiz/ca-mid/SBA/study', '#/quiz/ca-mid/EMQ/study', '#/quiz/ca-mid/TF/study',
   '#/results/LAST', '#/osce', '#/osce/station/ca-osce', '#/cards', '#/cards/ca-deck', '#/cases',
   '#/library/essay', '#/studio', '#/editor', '#/review', '#/profile', '#/subscription', '#/billing',
   '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
@@ -214,9 +215,29 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
     await Backend.publishCase({ id: 'ca-case', topic: 'Postpartum haemorrhage', tracks: ['pgim-og-2'], phases: [], questions: [] });
     await Backend.saveTrack({ id: 'ca-paid', name: 'MRCOG Part 2', short: 'MRCOG 2', stage: 'pg-exit', subjects: [],
       sort: 20, isLive: true, isFree: false, positions: [], priceLkr: 2500, billingPeriod: 'month' });
-    /* One finished attempt, so results and history have something to draw. */
-    const a = await Backend.recordAttempt({ paperId: 'ca-paper', kind: 'SBA', mode: 'study', total: 2, correct: 1,
-      percent: 50, durationSec: 60, detail: [] }).catch(() => null);
+    /* A paper of every kind, left half done with one right and one wrong:
+       the tints a candidate reads most are the ones on an ANSWERED
+       question, and an untouched one shows none of them. */
+    const sba = n => ({ stem: 'Stem ' + n, lead: 'What next?', options: ['One', 'Two', 'Three'], answer: 0, explanation: 'Because.', hook: 'One first' });
+    await Backend.publishPaper({ id: 'ca-mid', title: 'Early pregnancy', categoryId: 'obstetrics',
+      sectionId: 'obs-antenatal', topicId: 't-preconception', sba: 3, emq: 2, tf: 3, tracks: ['pgim-og-2'],
+      content: { topic: 'Early pregnancy', sba: [sba(1), sba(2), sba(3)],
+        emq: [{ theme: 'Bleeding', instruction: 'Match each woman.', options: ['A. Miscarriage', 'B. Ectopic', 'C. Molar'],
+          stems: [{ stem: 'An empty uterus.', answer: 1, explanation: 'Ectopic.' }, { stem: 'A snowstorm.', answer: 2 }] }],
+        tf: [{ lead: 'Regarding miscarriage:', statements: [{ stem: 'It is common.', answer: true, explanation: 'One in five.', hook: 'One in five' },
+          { stem: 'It is always painful.', answer: false }, { stem: 'It recurs in most.', answer: false }] }] } });
+    const half = (kind, answers) => Backend.saveSession('ca-mid:' + kind + ':study', { mode: 'study', kind, index: 0, flags: [], answers,
+      revealed: answers.map(x => x !== null), answered: answers.filter(x => x !== null).length, total: answers.length });
+    await half('SBA', [1, 0, null]); await half('EMQ', [0, null]); await half('TF', [0, 0, null]);
+    await Backend.saveReviewItem('ca-paper:SBA:1', { paperTitle: 'Antepartum haemorrhage', due: '2020-01-01', interval: 1, ease: 2.5, reps: 0, lapses: 0, wrongCount: 1 });
+    /* Finished attempts, so results, history and the charts have something
+       to draw. */
+    let a = null;
+    for (const [i, percent] of [40, 55, 60, 70, 75, 50].entries()) {
+      a = await Backend.recordAttempt({ paperId: 'ca-paper', paperTitle: 'Antepartum haemorrhage', categoryId: 'obstetrics', categoryTitle: 'Obstetrics',
+        kind: 'SBA', mode: 'study', total: 2, correct: 1, percent, durationSec: 60, date: new Date(Date.now() - (6 - i) * 864e5).toISOString(),
+        detail: [{ chosen: 1, isCorrect: false }, { chosen: 1, isCorrect: true }] }).catch(() => null);
+    }
     window.__lastAttempt = a && (a.attemptId || a.id);
     /* The catalogue is cached on the device for fifteen minutes, and it was
        cached before the paper above existed. */

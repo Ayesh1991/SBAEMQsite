@@ -108,16 +108,22 @@ const Rapid = (() => {
     state.container.innerHTML = `
       <section class="page narrow rpd">
         <header class="rpd-head" data-animate>
-          <a class="link muted" href="#/paper/${encodeURIComponent(loaded.meta.id)}">← ${esc(loaded.paper.topic || loaded.meta.title)}</a>
-          <div class="rpd-bar">
-            <span class="chip chip-mode">STUDY</span>
-            <span class="chip chip-tf">T/F</span>
-            <span class="rpd-score" id="rpd-score"></span>
-            <button class="btn btn-ghost btn-sm" id="rpd-switch"
-              title="Show one question at a time instead">☰ One at a time</button>
+          <div class="quiz-head">
+            <a class="quiz-exit" href="#/paper/${encodeURIComponent(loaded.meta.id)}" aria-label="Back to the paper" title="Back to the paper">${Icon.svg('back')}</a>
+            <div class="quiz-head-say">
+              <h1 class="quiz-title">${esc(loaded.paper.topic || loaded.meta.title)}</h1>
+              <p class="quiz-crumb">${esc([loaded.path?.category?.title, loaded.path?.topic?.title].filter(Boolean).join(', '))}</p>
+            </div>
+            <div class="quiz-head-right">
+              <button type="button" class="btn btn-glass btn-sm" id="rpd-switch">One at a time</button>
+              <span class="quiz-mode">T/F, study mode</span>
+            </div>
+            <div class="quiz-progressbar"><span id="rpd-bar"></span></div>
           </div>
-          <p class="rpd-hint muted tiny">Tap <b>T</b> or <b>F</b> — the answer and the reasoning
-            appear straight away. Keyboard: hover a line and press <kbd>T</kbd> or <kbd>F</kbd>.</p>
+          <div class="rpd-bar">
+            <p class="rpd-hint">Tap <b>T</b> or <b>F</b> to see the answer and the reason.</p>
+            <span class="rpd-score" id="rpd-score"></span>
+          </div>
         </header>
         <div class="rpd-body" data-animate>${blocks.map(blockHTML).join('')}</div>
         <div class="rpd-foot" data-animate>
@@ -155,7 +161,7 @@ const Rapid = (() => {
           <button class="cpdr-b cpdr-f${on(FALSE)}${key(FALSE)}" data-pick="${FALSE}" data-i="${i}"
             ${shown ? 'disabled' : ''} title="False (F)">F</button>
         </div>
-        <span class="cpdr-mark">${shown ? (right ? '✓' : '✗') : ''}</span>
+        <span class="cpdr-mark">${shown ? Icon.svg(right ? 'check' : 'cross') : ''}</span>
         <div class="cpdr-why"${shown ? '' : ' hidden'}>${whyHTML(q)}</div>
       </article>`;
   }
@@ -164,7 +170,7 @@ const Rapid = (() => {
     return `
       <p class="cpd-answer">The statement is <strong>${q.answer === TRUE ? 'TRUE' : 'FALSE'}</strong>.</p>
       ${q.rationale ? `<div class="cpd-rationale">${esc(q.rationale)}</div>` : ''}
-      ${q.hook ? `<p class="cpd-hook"><span>💡</span>${esc(q.hook)}</p>` : ''}`;
+      ${q.hook ? `<p class="cpd-hook"><b>Hook:</b> ${esc(q.hook)}</p>` : ''}`;
   }
 
   function wire() {
@@ -233,6 +239,8 @@ const Rapid = (() => {
        running figure is the one the results page will show. */
     const m = Quiz.tfMarks(state.questions.map((q, i) => state.answers[i] == null ? null
       : { kind: 'TF', block: Quiz.tfBlockKey(qkey(i), q), chosen: state.answers[i], isCorrect: state.answers[i] === q.answer }).filter(Boolean));
+    const bar = state.container.querySelector('#rpd-bar');
+    if (bar) bar.style.width = (n / total) * 100 + '%';
     el.title = Quiz.TF_RULE;
     el.innerHTML = n
       ? `<b>${correctN()}</b> / ${n} right · <b>${m.marks}</b> mark${m.marks === 1 ? '' : 's'} <i>· ${total - n} left</i>`

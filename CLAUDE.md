@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 58 `<script>` tags in a
+exactly as they are committed; `index.html` loads 59 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -29,9 +29,8 @@ are the only server code, Supabase is the database.
    function added to one and not the other works in testing and throws in
    production, or the reverse. The tests assert the lists match.
 
-3. **The version stamp is in three places.** `index.html` (`?v=N`, 54
-   occurrences — the suite checks they all agree, so the number itself is
-   not load-bearing), `sw.js` (`VERSION = 'aureum-vN'`), and the newest test
+3. **The version stamp is in three places.** `index.html` (`?v=N`; the
+   suite checks they all agree), `sw.js` (`VERSION = 'aureum-vN'`), and the newest test
    file. Bump all three together — see `/release`.
 
 4. **A filter in the browser is never the security.** Row-level security in
@@ -390,6 +389,20 @@ write `{ text, marks }`.
 - **Light is the default theme.** `picked` marks a real choice. A stored
   `aureum.theme` alone is not one: old versions wrote their default there.
 
+## The candidate's pages (v153)
+
+- **An icon is `Icon.svg('name')`** (`js/icon.js`), never an emoji or a
+  glyph. An unknown name draws the "more" bars; t153 §8 catches it.
+- **"Carry on" is `unfinishedSet()`** in `js/app.js`. It must read
+  `Data.myPapers(true)`, or it offers a set from another course. A
+  `:fresh` session is its own sitting, never the full deck's Resume.
+- **`.quiz-foot` is fixed to the bottom on a phone** and raises
+  `--dock-b`. Anything floating follows that variable.
+- **One rule per component name.** `.os-card` had two, 750 lines apart,
+  and the later one silently won. Grep the stylesheet before naming.
+- **The exam date goes through `paintDays`/`examWords`**: a date gone by
+  shows no number.
+
 ## Adding a console section
 
 A section needs its name in **two** places: the dispatch in
@@ -405,7 +418,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 53 files, summarised
+npm test                                       # all 54 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -450,6 +463,7 @@ and must never appear in the repo.
 | Both backends + RLS-facing calls | `js/backend.js` |
 | Developer console (all sections) | `js/dev-console.js` |
 | Papers, syllabus, flatten/validate | `js/data.js` |
+| Icons | `js/icon.js` |
 | Sitting a paper | `js/quiz.js` |
 | The rapid T/F reader | `js/rapid.js` |
 | Adaptive mocks | `js/simulator.js`, `js/blueprint.js` |

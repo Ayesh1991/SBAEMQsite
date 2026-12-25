@@ -147,7 +147,7 @@ const Essay = (() => {
     body.innerHTML = tabs + intro + `
       <div class="es-search-wrap" data-animate>
         <div class="es-search-row">
-          <span class="es-search-ico">🔎</span>
+          <span class="es-search-ico">${Icon.svg('search')}</span>
           <input type="search" id="es-search" class="es-search" autocomplete="off" spellcheck="false"
             placeholder="Search every essay question — e.g. hypertension, shoulder dystocia, PPH">
           <button class="es-search-x" id="es-search-x" hidden aria-label="Clear search">✕</button>

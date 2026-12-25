@@ -171,8 +171,8 @@ say('a page that did not open is reported, not passed', gone.broken.length === 1
 sec('7. STAMPS');
 const h = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '152', vs.join(', '));
-say('  the service worker agrees', /aureum-v152/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', sw.includes(`aureum-v${vs[0]}`));
 
 console.log('\nfails=' + fails);
 process.exit(fails ? 1 : 0);

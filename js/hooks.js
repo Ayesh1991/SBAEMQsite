@@ -172,8 +172,8 @@ const Hooks = (() => {
     host.innerHTML = `
       <div class="hk-toolbar">
         <div class="lib-search hk-search">
-          <span class="lib-search-ico">⌕</span>
-          <input type="search" id="hk-q" placeholder="Search hooks, rationales or topics… e.g. eclampsia, PPH, 53%" autocomplete="off">
+          <span class="lib-search-ico">${Icon.svg('search')}</span>
+          <input type="search" id="hk-q" placeholder="Search hooks and topics" autocomplete="off">
         </div>
         <span class="hk-count" id="hk-count"></span>
         <button class="btn btn-ghost btn-sm" id="hk-expand">Expand all</button>

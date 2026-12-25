@@ -292,7 +292,7 @@
        answer is on screen: its buttons land where Next is, and one tap on
        the wrong one leaves a timed paper. The top bar's menu is the way out. */
     document.body.classList.toggle('nav-focus',
-      /^#\/(quiz\/|simulator\/run|osce\/(run|circuit|mark|ai)\/|cases\/run\/|editor\/review\/)/.test(at));
+      /^#\/(quiz\/|simulator\/run|osce\/(run|circuit|mark|ai)\/|cases\/run\/|editor\/review\/|review$)/.test(at));
     renderTabbar(user, { theory, fcOn });
     paintNavCourse(user);
     toggleMenu(false);
@@ -315,20 +315,7 @@
 
   /* Drawn, not emoji: an emoji is a different picture on every phone and
      cannot take the colour of the row it sits in. 24-unit grid, stroke only. */
-  const NAV_ICONS = {
-    home: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',
-    book: 'M12 6c-2-1.500-5-2-8-1.500V18c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V4.500C17 4 14 4.500 12 6zM12 6v13.500',
-    mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
-    cards: 'M8 4h11a1 1 0 0 1 1 1v10M4 9h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
-    case: 'M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 8h16v11H4zM12 11v5M9.500 13.500h5',
-    chat: 'M4 5h16v11H11l-4 4v-4H4z',
-    people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 3-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500',
-    user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7',
-    edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
-    gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
-    more: 'M4 7h16M4 12h16M4 17h16'
-  };
-  const navIcon = id => `<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${NAV_ICONS[id]}"/></svg>`;
+  const navIcon = id => Icon.svg(id, 'nav-ico');
 
   function toggleMenu(force) {
     const nav = document.getElementById('nav');
@@ -478,75 +465,135 @@
 
   /* ================= landing ================= */
 
+  /* The number of days, the words under it and the date itself are drawn in
+     two places — the landing page and the dashboard. One wiring for both. */
+  /* A date that has gone by is not a countdown. The site's own default date
+     passes too, so it would tell a newcomer their exam was weeks ago. */
+  const examWords = days => days < 0 ? 'When is your exam?' : days === 1 ? 'day to your exam' : 'days to your exam';
+  function paintDays(numEl, days) {
+    if (!numEl) return;
+    numEl.hidden = days < 0;
+    if (days >= 0) FX.countUp(numEl, days);
+  }
+  function wireExamDate(input, numEl, wordEl) {
+    input?.addEventListener('change', () => {
+      if (!input.value) return;
+      setExamDate(input.value);
+      const c = examCountdown();
+      if (wordEl) wordEl.textContent = examWords(c.days);
+      paintDays(numEl, c.days);
+      FX.pulse(numEl);
+    });
+  }
+
+  /* What is inside, said once. Every line is something the site does today. */
+  const LANDING_PARTS = [
+    ['list', 'violet', 'SBA and EMQ papers', 'Single best answer and extended matching, filed by topic.'],
+    ['check', 'blue', 'True or false', 'A whole section on one page, marked as in the exam.'],
+    ['mic', 'green', 'OSCE stations', 'Spoken aloud against the clock and a mark scheme.'],
+    ['cards', 'green', 'Flashcards', 'Short cards that come back just before you forget.'],
+    ['pen', 'violet', 'Essays', 'Written papers with marking and model answers.'],
+    ['people', 'blue', 'Study groups', 'Share a question and discuss it with your group.']
+  ];
+
   async function renderLanding(user) {
     const examISO = getExamDate();
     const { days } = examCountdown();
 
     view.innerHTML = `
-      <section class="hero">
-        <p class="hero-kicker">MD PART 2 · SBA & EMQ MASTERY</p>
-        <h1 class="hero-title">
-          <span class="line">Train like it's</span>
-          <span class="line grad">exam day.</span>
-        </h1>
-        <p class="hero-sub">A focused practice platform for O&amp;G Registrars and Senior Registrars preparing for the
-          <strong>${esc(cfg.exam.name)}</strong> — and equally at home for MRCOG Part 2 &amp; 3. Single-best-answer and
-          extended-matching questions written from articles and guidelines by your study group, with rationale and a
-          memory hook on every answer.</p>
-
-        <div class="countdown" id="countdown" data-days="${days}">
-          <div class="cd-number"><strong id="cd-num">0</strong><span>${days >= 0 ? 'days to the exam' : 'days since exam'}</span></div>
-          <label class="cd-picker" title="Set your exam date">
-            <span class="cd-picker-label">🗓 Your exam date</span>
-            <input type="date" id="cd-date-input" value="${examISO}">
-          </label>
+      <div class="lp">
+        <div class="lp-top">
+          <section class="lp-hero">
+            <div class="lp-say">
+              <h1 class="hero-title"><span class="line">Train like it's</span> <span class="line">exam day.</span></h1>
+              <p class="hero-sub">Practice for Registrars and Senior Registrars sitting the
+                <strong>${esc(cfg.exam.name)}</strong>. Every answer comes with its reason and a hook to remember it by.</p>
+              <div class="hero-cta">
+                ${user
+                  ? `<a class="btn btn-primary btn-lg" href="#/library">Practise now</a>
+                     <a class="btn btn-ghost btn-lg" href="#/dashboard">Your dashboard</a>`
+                  : `<a class="btn btn-primary btn-lg" href="#/auth">Create your profile</a>
+                     <a class="btn btn-ghost btn-lg" href="#/auth">Sign in</a>`}
+              </div>
+              <p class="lp-also">Also useful for MRCOG Part 2 and Part 3.</p>
+              <div class="countdown" id="countdown" data-days="${days}">
+                <span class="cd-number"><strong id="cd-num" ${days < 0 ? 'hidden' : ''}>0</strong> <span id="cd-words">${examWords(days)}</span></span>
+                <label class="cd-picker"><span class="cd-picker-label">Exam date</span>
+                  <input type="date" id="cd-date-input" value="${examISO}"></label>
+              </div>
+            </div>
+            <div class="lp-art">
+              <svg class="lp-blob" viewBox="0 0 600 560" aria-hidden="true">
+                <defs>
+                  <linearGradient id="lp-a" x1="0" y1="0" x2="1" y2="1"><stop class="lp-s1"/><stop class="lp-s2" offset="1"/></linearGradient>
+                  <linearGradient id="lp-b" x1="0" y1="0" x2="1" y2="1"><stop class="lp-s3"/><stop class="lp-s4" offset="1"/></linearGradient>
+                </defs>
+                <path class="lp-mint" d="M470 18c18-26 58-24 74 4l40 74c16 30-4 66-38 68l-86 4c-34 2-58-34-42-64Z"/>
+                <path fill="url(#lp-a)" d="M262 52c34-50 108-50 142 4l150 246c52 86-4 198-104 206l-268 20C78 535 14 424 62 334Z"/>
+                <g fill="none" stroke-linecap="round">
+                  <path stroke="url(#lp-b)" stroke-width="9" d="M430 34C432 110 470 128 486 178M560 60C552 124 512 134 486 178"/>
+                  <path class="lp-tube" stroke-width="15" d="M486 178C520 300 610 390 556 486 500 572 230 512 84 520"/>
+                </g>
+                <circle class="lp-ink" cx="430" cy="30" r="11"/><circle class="lp-ink" cx="562" cy="56" r="11"/>
+                <circle class="lp-ink" cx="62" cy="506" r="50"/><circle fill="url(#lp-b)" cx="62" cy="506" r="42"/><circle class="lp-disc" cx="62" cy="506" r="28"/>
+              </svg>
+              <div class="lp-card" role="img" aria-label="An example question, answered">
+                <p class="lp-card-top"><span>Obstetric emergencies</span><span>Example</span></p>
+                <p class="lp-card-q">Painless, bright red bleeding at 34 weeks. The uterus is soft and the head is high. What is the most likely cause?</p>
+                <p class="lp-opt">Placental abruption</p>
+                <p class="lp-opt is-right">Placenta praevia ${Icon.svg('check')}</p>
+                <p class="lp-opt">Vasa praevia</p>
+                <p class="lp-hook"><strong>Hook:</strong> painless points to praevia, painful points to abruption.</p>
+              </div>
+            </div>
+          </section>
+          <div class="hero-stats" id="hero-stats"></div>
         </div>
 
-        <div class="hero-cta">
-          ${user
-            ? `<a class="btn btn-gold btn-lg" href="#/library">Practise now →</a>`
-            : `<a class="btn btn-gold btn-lg" href="#/auth">Create your profile →</a>
-               <a class="btn btn-ghost btn-lg" href="#/auth">Sign in</a>`}
-        </div>
-        <div class="hero-stats" id="hero-stats"></div>
-      </section>
+        <section class="lp-band">
+          <div>${Icon.svg('clock')}<h2>Exam or study mode</h2>
+            <p>Exam mode times you like the real paper. Study mode explains each answer the moment you choose.</p></div>
+          <div>${Icon.svg('list')}<h2>Mapped to the curriculum</h2>
+            <p>Papers are filed under your course's own syllabus. Find any topic or paper by searching.</p></div>
+          <div>${Icon.svg('repeat')}<h2>Mistakes come back</h2>
+            <p>Questions you got wrong return on a schedule, so weak topics get the most practice.</p></div>
+        </section>
 
-      <section class="feature-band">
-        <div class="feature" data-animate>
-          <span class="feature-icon">📝</span>
-          <h3>Two ways to practise</h3>
-          <p><strong>Exam mode</strong> times you and gives feedback at the end, like the real paper.
-             <strong>Study mode</strong> reveals the answer, rationale and hook the moment you choose — learn as you go.</p>
-        </div>
-        <div class="feature" data-animate>
-          <span class="feature-icon">🗂️</span>
-          <h3>Mapped to the curriculum</h3>
-          <p>Obstetrics, Gynaecology, Clinical Governance and TOG — browse a collapsible tree or search any topic or
-             paper in a keystroke. SBA and EMQ are marked on every paper.</p>
-        </div>
-        <div class="feature" data-animate>
-          <span class="feature-icon">📈</span>
-          <h3>Progress that follows you</h3>
-          <p>Your account, XP, streaks and analytics sync across devices. Repeat any set as often as you like — every
-             attempt is recorded.</p>
-        </div>
-      </section>`;
+        <section class="lp-inside">
+          <div class="lp-inside-say">
+            <h2>Every part of the exam, in one place</h2>
+            <p>Written papers, spoken stations and revision share one record of what you know. It follows you to any device.</p>
+          </div>
+          <div class="lp-parts">${LANDING_PARTS.map(([ico, tone, name, text]) => `
+            <div class="lp-part">${Icon.tile(ico, tone)}<div><h3>${name}</h3><p>${text}</p></div></div>`).join('')}
+          </div>
+        </section>
+
+        <section class="lp-courses" id="lp-courses" hidden></section>
+
+        <footer class="lp-foot"><span>${esc(cfg.brandName)}, ${esc(cfg.brandTag)}</span>
+          <span>For exam practice only, not for clinical decisions.</span></footer>
+      </div>`;
 
     FX.heroIntro(view);
-    FX.countUp(document.getElementById('cd-num'), Math.abs(days));
+    paintDays(document.getElementById('cd-num'), days);
+    wireExamDate(document.getElementById('cd-date-input'), document.getElementById('cd-num'), document.getElementById('cd-words'));
 
-    // live exam-date picker
-    const dateInput = document.getElementById('cd-date-input');
-    dateInput?.addEventListener('change', () => {
-      if (!dateInput.value) return;
-      setExamDate(dateInput.value);
-      const c = examCountdown();
-      const numEl = document.getElementById('cd-num');
-      const labelEl = numEl.nextElementSibling;
-      if (labelEl) labelEl.textContent = c.days >= 0 ? 'days to the exam' : 'days since exam';
-      FX.countUp(numEl, Math.abs(c.days));
-      FX.pulse(document.getElementById('countdown'));
-    });
+    /* The courses that are OPEN, from the database, so the page never offers
+       one that cannot be joined. None readable, no section. */
+    (async () => {
+      try {
+        await Course.load();
+        const open = Course.live(), host = document.getElementById('lp-courses');
+        if (!host || !open.length) return;
+        host.innerHTML = `<div class="lp-courses-in">
+          <div class="lp-inside-say"><h2>Pick your course</h2>
+            <p>Papers, stations and your progress all follow the course you choose. You can change it from your profile.</p>
+            <a class="btn btn-white" href="${user ? '#/profile' : '#/auth'}">${user ? 'Open your profile' : 'Create your profile'}</a></div>
+          <ul>${open.map(t => `<li><strong>${esc(t.name)}</strong><span>${esc(Course.stageName(t.stage))}</span></li>`).join('')}</ul></div>`;
+        host.hidden = false;
+      } catch { /* decorative */ }
+    })();
 
     try {
       /* WHAT SOMEBODY DECIDING WHETHER TO SIGN UP IS SHOWN (v146). Before
@@ -566,7 +613,7 @@
         n = c.papers; sba = c.sba; emq = c.emq;
       }
       const host = document.getElementById('hero-stats');
-      if (host) host.innerHTML = `
+      if (host && n) host.innerHTML = `
         <div class="hero-stat"><strong>${n}</strong><span>Papers</span></div>
         <div class="hero-stat"><strong>${sba}</strong><span>SBA questions</span></div>
         <div class="hero-stat"><strong>${emq}</strong><span>EMQ items</span></div>`;
@@ -1037,116 +1084,167 @@
 
   /* ================= dashboard ================= */
 
+  /* WHAT WAS LEFT HALF DONE. The newest saved sitting of a paper this
+     candidate can still see on this course: a half-finished set from
+     another course, or from a paper since taken away, is not an invitation.
+     The key is paperId:kind:mode, with :fresh for an unseen-only run. */
+  async function unfinishedSet() {
+    try {
+      const [list, papers] = await Promise.all([Backend.listSessions(), Data.myPapers(true)]);
+      const open = list
+        .map(s => ({ at: +new Date(s.updated || 0), st: s.state || {}, m: /^(.+):(SBA|EMQ|TF):(exam|study)(:fresh)?$/.exec(s.key) }))
+        .filter(s => s.m && (s.st.answered || 0) > 0 && s.st.answered < s.st.total)
+        .sort((a, b) => b.at - a.at);
+      for (const s of open) {
+        const paper = papers.find(p => p.id === s.m[1]);
+        if (paper) return { title: paper.title, answered: s.st.answered, total: s.st.total, kind: kindLabel(s.m[2]), mode: s.m[3],
+          href: `#/quiz/${encodeURIComponent(paper.id)}/${s.m[2]}/${s.m[3]}${s.m[4] ? '/fresh' : ''}` };
+      }
+    } catch { /* the page has another invitation */ }
+    return null;
+  }
+
   async function renderDashboard(user) {
     await Data.loadSyllabus();
-    const progress = await Backend.getProgress();
+    const [progress, resume, reviewDue] = await Promise.all([
+      Backend.getProgress(), unfinishedSet(), ReviewQueue.dueItems().catch(() => [])]);
     let publishedCount = 0;
     try { publishedCount = (await Data.myPapers()).length; } catch { /* decorative */ }
-    let reviewDue = [];
-    try { reviewDue = await ReviewQueue.dueItems(); } catch { /* optional */ }
     let writing = null;
     try { if (typeof Essay !== 'undefined' && Essay.writingSummary) { const fb = (await Backend.listEssayFeedback()) || []; if (fb.length) writing = Essay.writingSummary(fb); } } catch { /* optional */ }
     const ready = Progression.readiness(progress, publishedCount);
     const stats = Progression.summarise(progress);
+    const series = Progression.scoreSeries(progress);
+    const cats = Progression.categoryAccuracy(progress);
     const tier = stats.tier;
-    const first = firstName(user.name);
     const { days } = examCountdown();
+    const pct = resume ? Math.round((resume.answered / resume.total) * 100) : 0;
+    const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+    const tile = (icon, tone, id, label) => `
+      <div class="stat-tile">${Icon.tile(icon, tone)}
+        <div><strong id="${id}">0</strong><span>${label}</span></div></div>`;
+    /* A heading that says what the chart shows, not only what it is. */
+    const trendTitle = series.length < 6 || !ready ? 'Your scores'
+      : ready.trend > 0.5 ? 'Your scores are rising' : ready.trend < -0.5 ? 'Your scores have dipped' : 'Your scores are steady';
 
     view.innerHTML = `
-      <section class="page">
+      <section class="page page-wide dash">
         <header class="dash-head" data-animate>
           <div>
-            <p class="kicker">${greeting()}, ${esc(first)} · ${esc(user.position || 'Registrar')}</p>
-            <h1 class="page-title">Your preparation</h1>
+            <h1 class="page-title">${greeting()}, ${esc(firstName(user.name))}</h1>
+            <p class="muted">${today} · ${esc(user.position || 'Registrar')}</p>
           </div>
-          <a class="btn btn-gold" href="#/library">Practise now →</a>
+          <form class="dash-search" id="dash-search" role="search">
+            ${Icon.svg('search')}
+            <input type="search" name="q" placeholder="Search topics and papers" aria-label="Search topics and papers" autocomplete="off">
+          </form>
         </header>
 
-        <div class="banner-row">
-          <div class="level-banner" data-animate>
-            <div class="level-emblem">${tier.emblem}</div>
-            <div class="level-info">
-              <p class="level-name">${tier.title} tier</p>
-              <div class="level-bar"><span id="level-fill"></span></div>
-              <p class="level-next muted">${tier.next ? `${tier.xpForNext} XP to ${tier.next.title}` : 'Top tier reached — outstanding.'}</p>
-            </div>
-            <div class="level-xp"><strong id="xp-count">0</strong><span>Total XP</span></div>
+        <div class="dash-hero" data-animate>
+          <div class="dash-hero-say">
+            ${resume ? `
+              <h2>Carry on with ${esc(resume.title)}</h2>
+              <div class="hero-bar"><span style="width:${pct}%"></span></div>
+              <p>${resume.answered} of ${resume.total} questions done, ${resume.kind} in ${resume.mode} mode</p>
+              <a class="btn btn-white" id="dash-resume" href="${resume.href}">Resume</a>` : `
+              <h2>${stats.setsCompleted ? 'Ready for your next set?' : 'Start with your first paper'}</h2>
+              <p>${stats.setsCompleted ? 'Pick a topic you have not tried, or go back to one that needs work.'
+                : 'Study mode explains every answer the moment you choose. Exam mode times you like the real paper.'}</p>
+              <a class="btn btn-white" href="#/library">Choose a paper</a>`}
           </div>
-          <div class="exam-chip ${days < 0 ? 'past' : days <= 30 ? 'soon' : ''}" data-animate>
-            <strong id="exam-days">0</strong>
-            <span>${days < 0 ? 'days since exam' : 'days to exam'}</span>
+          <div class="dash-exam">
+            <strong id="exam-days" ${days < 0 ? 'hidden' : ''}>0</strong><span id="exam-words">${examWords(days)}</span>
+            <label>Exam date<input type="date" id="dash-exam-date" value="${getExamDate()}"></label>
           </div>
         </div>
 
         <div class="stat-row" data-animate>
-          <div class="stat-tile"><strong id="st-sets">0</strong><span>Sets completed</span></div>
-          <div class="stat-tile"><strong id="st-q">0</strong><span>Questions answered</span></div>
-          <div class="stat-tile"><strong id="st-streak">0</strong><span>Day streak 🔥</span></div>
-          <div class="stat-tile ring-tile"><div id="ring-acc"></div></div>
+          ${tile('check', 'violet', 'st-sets', stats.setsCompleted === 1 ? 'Set completed' : 'Sets completed')}
+          ${tile('help', 'blue', 'st-q', 'Questions answered')}
+          ${tile('target', 'green', 'st-acc', 'Accuracy so far')}
+          ${tile('flame', 'orange', 'st-streak', stats.streak === 1 ? 'Day in a row' : 'Days in a row')}
+        </div>
+
+        <div class="dash-cols">
+          <div class="dash-main">
+            <div class="card dc-trend" data-animate>
+              <h2 class="card-title">${trendTitle}</h2>
+              ${series.length > 1 ? `<p class="muted card-sub">Your last ${series.length} sets, oldest first</p>` : ''}
+              <div class="chart-host" id="chart-trend"></div>
+            </div>
+            <div class="card dc-recent" data-animate><h2 class="card-title">Recent sets</h2><div id="recent-list"></div></div>
+            <div class="card dc-cats" data-animate>
+              <h2 class="card-title">Accuracy by subject</h2>
+              ${cats.length ? cats.slice(0, 6).map(c => `
+                <div class="readiness-part" title="${c.correct} of ${c.total} correct">
+                  <span class="readiness-label">${esc(c.label)}</span><span class="readiness-val">${c.percent}%</span>
+                  <div class="readiness-bar"><span style="width:${c.percent}%"></span></div>
+                </div>`).join('') : '<p class="muted">Appears once you finish a set.</p>'}
+            </div>
+          </div>
+          <div class="dash-rail">
+            <div class="card dc-ready" data-animate>
+              <h2 class="card-title">Exam readiness</h2>
+              ${ready ? `
+                <div class="readiness-body">
+                  <div id="ring-ready"></div>
+                  <p class="readiness-say">${readinessAdvice(ready)}</p>
+                </div>
+                <div class="readiness-parts">
+                  ${[['Recent accuracy', ready.accuracy], ['Syllabus covered', ready.coverage], ['Regular practice, 14 days', ready.consistency]].map(([label, v]) => `
+                    <div class="readiness-part">
+                      <span class="readiness-label">${label}</span><span class="readiness-val">${v}%</span>
+                      <div class="readiness-bar"><span style="width:${v}%"></span></div>
+                    </div>`).join('')}
+                </div>` : `<p class="muted">Complete a few sets and your readiness estimate appears here.</p>`}
+            </div>
+            <div class="card dc-review review-card ${reviewDue.length ? 'is-due' : ''}" data-animate>
+              ${reviewDue.length ? `
+                <h2 class="card-title">${reviewDue.length} question${reviewDue.length > 1 ? 's' : ''} to review</h2>
+                <p>You got these wrong before. They are back on their date, while they are still fresh.</p>
+                <a class="btn btn-gold" href="#/review">Review now</a>` : `
+                <h2 class="card-title">Nothing to review</h2>
+                <p class="muted">A question you get wrong comes back here, tomorrow first and then at growing intervals.</p>`}
+            </div>
+            <div class="card dc-tier level-banner" data-animate>
+              ${Icon.tile('star', 'orange')}
+              <div class="level-info">
+                <p class="level-name">${tier.title} tier <span><b id="xp-count">0</b> XP</span></p>
+                <div class="readiness-bar"><span id="level-fill"></span></div>
+                <p class="level-next muted">${tier.next ? `${tier.xpForNext} XP to ${tier.next.title}` : 'Top tier reached.'}</p>
+              </div>
+            </div>
+            ${writing ? `
+            <div class="card dc-write" data-animate>
+              <h2 class="card-title">Essay writing</h2>
+              <p class="muted"><strong class="dc-big">${writing.avg != null ? writing.avg + '%' : '—'}</strong> average over ${writing.count} marked${writing.trend > 1 ? ', and rising' : writing.trend < -1 ? ', and slipping lately' : ''}.</p>
+              <p class="muted">${writing.top ? `Most often flagged: <strong>${esc(writing.top.label)}</strong> (${writing.top.count} times).` : 'Upload marked essays to see your writing patterns.'}</p>
+              <a class="link" href="#/library/essay/writing">Open the writing lab</a>
+            </div>` : ''}
+          </div>
         </div>
 
         <div id="dash-mocks"></div>
         <div id="dash-osce"></div>
-
-        <div class="dash-grid">
-          <div class="card readiness-card" data-animate>
-            <h3 class="card-title">Exam readiness</h3>
-            ${ready ? `
-              <div class="readiness-body">
-                <div id="ring-ready"></div>
-                <div class="readiness-parts">
-                  ${[['Recent accuracy', ready.accuracy], ['Syllabus coverage', ready.coverage], ['Consistency (14d)', ready.consistency]].map(([label, v]) => `
-                    <div class="readiness-part">
-                      <span class="readiness-label">${label}</span>
-                      <div class="readiness-bar"><span style="width:${v}%"></span></div>
-                      <span class="readiness-val">${v}%</span>
-                    </div>`).join('')}
-                  <p class="tiny muted">${ready.trend > 0.5 ? `📈 Trending up (+${ready.trend} on recent sets)` : ready.trend < -0.5 ? `📉 Recent sets dipped (${ready.trend}) — steady on` : '➡ Holding steady'} · blends accuracy, coverage and practice rhythm.</p>
-                </div>
-              </div>` : `<p class="muted">Complete a few sets and your readiness estimate appears here.</p>`}
-          </div>
-          <div class="card review-card" data-animate>
-            <h3 class="card-title">Review queue</h3>
-            ${reviewDue.length ? `
-              <div class="review-cta">
-                <div class="review-due-badge"><strong>${reviewDue.length}</strong><span>question${reviewDue.length > 1 ? 's' : ''} due</span></div>
-                <p class="muted">Questions you got wrong, back on their spaced-repetition date. Clear them while they're fresh.</p>
-                <a class="btn btn-gold" href="#/review">Review now →</a>
-              </div>` : `
-              <div class="review-cta">
-                <div class="review-due-badge review-clear"><strong>✓</strong><span>all clear</span></div>
-                <p class="muted">Nothing due. Wrong answers from any set are scheduled back here automatically — tomorrow first, then at growing intervals.</p>
-              </div>`}
-          </div>
-          ${writing ? `
-          <div class="card writing-card" data-animate>
-            <h3 class="card-title">✍ Writing skills</h3>
-            <div class="review-cta">
-              <div class="writing-badge"><strong>${writing.avg != null ? writing.avg + '%' : '—'}</strong><span>essay avg · ${writing.count} marked</span></div>
-              <p class="muted">${writing.top ? `Your most-flagged writing weakness is <strong>${esc(writing.top.label)}</strong> (${writing.top.count}× across your papers).` : 'Upload marked essays to see your writing patterns.'} ${writing.trend > 1 ? '📈 Trending up.' : writing.trend < -1 ? '📉 Slipping lately.' : ''}</p>
-              <a class="btn btn-gold" href="#/library/essay/writing">Open the writing lab →</a>
-            </div>
-          </div>` : ''}
-        </div>
-
-        <div class="dash-grid">
-          <div class="card" data-animate><h3 class="card-title">Score trend</h3><div class="chart-host" id="chart-trend"></div></div>
-          <div class="card" data-animate><h3 class="card-title">Accuracy by category</h3><div class="chart-host" id="chart-cats"></div></div>
-        </div>
-
-        <div class="card" data-animate><h3 class="card-title">Recent sets</h3><div id="recent-list"></div></div>
       </section>`;
 
     FX.countUp(document.getElementById('xp-count'), stats.xp);
     FX.countUp(document.getElementById('st-sets'), stats.setsCompleted);
     FX.countUp(document.getElementById('st-q'), stats.questionsAnswered);
     FX.countUp(document.getElementById('st-streak'), stats.streak);
-    FX.countUp(document.getElementById('exam-days'), Math.abs(days));
+    if (stats.accuracy == null) document.getElementById('st-acc').textContent = '—';
+    else FX.countUp(document.getElementById('st-acc'), stats.accuracy, '%');
+    paintDays(document.getElementById('exam-days'), days);
     FX.fillBar(document.getElementById('level-fill'), tier.progress);
-    Charts.ring(document.getElementById('ring-acc'), stats.accuracy, 'Accuracy');
     if (ready) Charts.ring(document.getElementById('ring-ready'), ready.score, 'Ready');
-    Charts.scoreTrend(document.getElementById('chart-trend'), Progression.scoreSeries(progress));
-    Charts.sectionBars(document.getElementById('chart-cats'), Progression.categoryAccuracy(progress));
+    Charts.scoreTrend(document.getElementById('chart-trend'), series);
+    wireExamDate(document.getElementById('dash-exam-date'), document.getElementById('exam-days'), document.getElementById('exam-words'));
+    document.getElementById('dash-search').addEventListener('submit', e => {
+      e.preventDefault();
+      librarySearch = e.target.q.value.trim();
+      location.hash = '#/library';
+    });
 
     /* OSCE progress, painted after the dashboard is already up — a slow read
        must never hold back the page. Hidden entirely until there is at least
@@ -1168,8 +1266,8 @@
         host.innerHTML = `
           <div class="card os-dash" data-animate>
             <div class="es-inbox-head">
-              <h3 class="card-title">🎙 OSCE progress</h3>
-              <a class="link" href="#/osce">Open the stations →</a>
+              <h3 class="card-title">OSCE progress</h3>
+              <a class="link" href="#/osce">Open the stations</a>
             </div>
             <div class="os-dash-stats">
               <div><strong>${rows.length}</strong><span>stations marked</span></div>
@@ -1208,19 +1306,30 @@
 
     const recent = (progress.attempts || []).slice(0, 6);
     document.getElementById('recent-list').innerHTML = recent.length ? `
-      <div class="table-scroll"><table class="table">
-        <thead><tr><th>Paper</th><th>Type</th><th>Mode</th><th>Score</th><th>Date</th><th></th></tr></thead>
+      <div class="table-scroll"><table class="table recent-table">
+        <thead><tr><th>Paper</th><th>Type</th><th>Mode</th><th>Score</th><th>Correct</th><th>Date</th></tr></thead>
         <tbody>${recent.map(a => `
           <tr>
-            <td>${esc(a.paperTitle)}</td>
-            <td><span class="chip chip-${a.kind.toLowerCase()}">${a.kind}</span></td>
+            <td><a class="rt-name" href="#/results/${a.id}">${esc(a.paperTitle || 'Untitled paper')}</a></td>
+            <td><span class="chip chip-${a.kind.toLowerCase()}">${kindLabel(a.kind)}</span></td>
             <td class="muted">${a.studyMode ? 'Study' : 'Exam'}</td>
-            <td><strong class="${a.percent >= 70 ? 'good' : a.percent >= 50 ? '' : 'bad'}">${a.percent}%</strong> <span class="muted">(${a.maxMarks != null ? `${a.marks}/${a.maxMarks} marks` : `${a.correct}/${a.total}`})</span></td>
-            <td class="muted">${new Date(a.date).toLocaleDateString()}</td>
-            <td><a class="link" href="#/results/${a.id}">Review</a></td>
+            <td>${scorePill(a.percent)}</td>
+            <td class="muted">${a.maxMarks != null ? `${a.marks} of ${a.maxMarks} marks` : `${a.correct} of ${a.total}`}</td>
+            <td class="muted">${new Date(a.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</td>
           </tr>`).join('')}</tbody>
       </table></div>` :
       `<p class="muted">No sets yet. <a class="link" href="#/library">Open Theory</a> and begin.</p>`;
+  }
+
+  /* The pass line on this site is 70; under it is "not yet", not a failure. */
+  const scorePill = pc => `<span class="score-pill ${pc >= 70 ? 'is-pass' : 'is-under'}">${pc}%</span>`;
+
+  /* One sentence, about the part of the estimate with the most to gain. */
+  function readinessAdvice(r) {
+    const gaps = [[(100 - r.accuracy) * .55, 'Go back over the topics you score lowest in.'],
+      [(100 - r.coverage) * .25, 'Try papers on topics you have not opened yet.'],
+      [(100 - r.consistency) * .20, 'A short set most days helps more than one long one.']];
+    return r.score >= 85 ? 'You are in good shape. Keep the rhythm going.' : gaps.sort((a, b) => b[0] - a[0])[0][1];
   }
 
   function greeting() { const h = new Date().getHours(); return h < 5 ? 'Night shift' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
@@ -1232,12 +1341,12 @@
   /* ================= library (collapsible + search) ================= */
 
   const CAT_META = {
-    obstetrics:  { letter: 'O', grad: 'linear-gradient(135deg,#6d3bea,#4b3fd6)', glow: 'rgba(109,59,234,0.35)' },
-    gynaecology: { letter: 'G', grad: 'linear-gradient(135deg,#b0348c,#8a2aa0)', glow: 'rgba(176,52,140,0.35)' },
-    governance:  { letter: 'C', grad: 'linear-gradient(135deg,#b4500b,#97420a)', glow: 'rgba(194,87,12,0.32)' },
-    tog:         { letter: 'T', grad: 'linear-gradient(135deg,#2350c8,#1a6fa8)', glow: 'rgba(59,99,236,0.32)' }
+    obstetrics:  { letter: 'O', grad: 'linear-gradient(135deg,#6d3bea,#4b3fd6)' },
+    gynaecology: { letter: 'G', grad: 'linear-gradient(135deg,#b0348c,#8a2aa0)' },
+    governance:  { letter: 'C', grad: 'linear-gradient(135deg,#b4500b,#97420a)' },
+    tog:         { letter: 'T', grad: 'linear-gradient(135deg,#2350c8,#1a6fa8)' }
   };
-  function catMeta(id) { return CAT_META[id] || { letter: (id || '?')[0].toUpperCase(), grad: 'var(--grad)', glow: 'rgba(109,59,234,0.3)' }; }
+  function catMeta(id) { return CAT_META[id] || { letter: (id || '?')[0].toUpperCase(), grad: 'var(--grad)' }; }
 
   // Library is a HUB: Question bank + Essay + (Flashcards, My mistakes when
   // enabled) share a sub-nav. This shell renders that bar around any inner
@@ -1278,6 +1387,8 @@
      generation of the content to trust. It is a link for the few who want
      the extra volume while a topic is being re-made. */
   let libraryEarlier = false;
+  /* What was typed into the dashboard's search box, handed over once. */
+  let librarySearch = '';
   async function renderLibrary(user) {
     window.__aureumUser = user;
     /* myPapers, not publishedPapers: the bank a candidate browses is their
@@ -1315,12 +1426,10 @@
     view.innerHTML = `
       <section class="page">
         ${librarySubnav('bank', user)}
-        <header data-animate>
-          <p class="kicker">THEORY · QUESTION BANK</p>
+        <header class="page-head" data-animate>
           <h1 class="page-title">Choose a paper</h1>
-          <p class="muted">Browse the curriculum, or search a topic or paper. Each paper is marked
-            <span class="chip chip-sba">SBA</span> and, where present, <span class="chip chip-emq">EMQ</span>
-            and <span class="chip chip-tf">T/F</span>.</p>
+          <p class="muted">Open a subject, or search for a topic. SBA is single best answer, EMQ is extended
+            matching and T/F is true or false.</p>
         </header>
 
         ${subjectBar}
@@ -1335,13 +1444,13 @@
         </p>` : ''}
 
         <div class="lib-search" data-animate>
-          <span class="lib-search-ico">⌕</span>
-          <input type="search" id="lib-search" placeholder="Search papers and topics… e.g. eclampsia, PPH, HRT" autocomplete="off">
+          <span class="lib-search-ico">${Icon.svg('search')}</span>
+          <input type="search" id="lib-search" placeholder="Search topics and papers" aria-label="Search topics and papers" autocomplete="off">
         </div>
 
         ${(() => { const pb = Data.papersProblem?.(); return pb ? `
         <div class="bank-alert" data-animate role="alert">
-          <span class="bank-alert-ico">⚠</span>
+          <span class="bank-alert-ico">${Icon.svg('warn')}</span>
           <div class="bank-alert-body">
             <strong>The question bank did not load properly.</strong>
             <p>${esc(pb.message)}</p>
@@ -1461,6 +1570,10 @@
         gsap.fromTo(results.querySelectorAll('.paper-card'), { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, stagger: 0.03, ease: 'power2.out', clearProps: 'transform' });
       }
     });
+    if (librarySearch) {
+      input.value = librarySearch; librarySearch = '';
+      input.dispatchEvent(new Event('input'));
+    }
   }
 
   /* ---- Library → Notes: user-designed study notes with tags + hooks ---- */
@@ -1606,39 +1719,39 @@
       return `
         <details class="chapter-section">
           <summary>
-            <span class="cs-caret">▸</span>
+            <span class="cs-caret">${Icon.svg('chevron')}</span>
             <span class="cs-title">${esc(sec.title)}</span>
-            <span class="cs-count">${secCount}</span>
+            <span class="cs-count">${secCount} paper${secCount !== 1 ? 's' : ''}</span>
           </summary>
           <div class="cs-body">
-            ${liveTopics.map(t => `
-              <div class="topic-group">
-                <p class="topic-group-title">${esc(t.title)}</p>
-                <div class="paper-grid">${byTopic[t.id].map(p => paperCard(p, pStats)).join('')}</div>
-              </div>`).join('')}
+            ${/* One grid, not one per topic: most topics hold a single paper,
+                 and a grid of one leaves the rest of every row empty. The
+                 card names its topic instead. */''}
+            <div class="paper-grid">${liveTopics.map(t => byTopic[t.id].map(p => paperCard(p, pStats, t.title)).join('')).join('')}</div>
           </div>
         </details>`;
     }).join('');
 
     return `
-      <article class="chapter" data-cat="${cat.id}" style="--chapter-glow:${m.glow};--chapter-wash:${m.glow.replace(/[\d.]+\)$/, '0.2)')}">
+      <article class="chapter" data-cat="${cat.id}" >
         <header class="chapter-head">
           <span class="chapter-medallion" style="background:${m.grad}">${m.letter}</span>
           <div class="chapter-heading">
             <h2>${esc(cat.title)}</h2>
             <p class="muted">${paperN} paper${paperN !== 1 ? 's' : ''} · ${topicN} topic${topicN !== 1 ? 's' : ''}</p>
           </div>
-          <span class="chapter-count" style="background:${m.grad}">${paperN}</span>
         </header>
         <div class="chapter-sections">${sections}</div>
       </article>`;
   }
 
-  function paperCard(p, pStats) {
+  function paperCard(p, pStats, topicTitle) {
     const sba = pStats[p.id + ':SBA'];
     const emq = pStats[p.id + ':EMQ'];
-    const best = Math.max(sba?.best || 0, emq?.best || 0);
-    const attempted = !!(sba || emq);
+    const tf = pStats[p.id + ':TF'];
+    const best = Math.max(sba?.best || 0, emq?.best || 0, tf?.best || 0);
+    const attempted = !!(sba || emq || tf);
+    const topic = topicTitle && topicTitle.trim().toLowerCase() !== String(p.title).trim().toLowerCase() ? topicTitle : '';
     const m = catMeta(p.categoryId);
     return `
       <a class="paper-card" href="#/paper/${encodeURIComponent(p.id)}" style="--card-accent:${m.grad}">
@@ -1649,14 +1762,13 @@
           ${p.emq ? `<span class="chip chip-emq">EMQ ${p.emq}</span>` : ''}
           ${p.tf ? `<span class="chip chip-tf">T/F ${p.tf}</span>` : ''}
           ${(!p.sba && !p.emq && !p.tf) ? `<span class="chip chip-sba">SBA 0</span>` : ''}
-          ${!attempted ? `<span class="chip chip-new">NEW</span>` : ''}
         </div>
+        ${topic ? `<p class="paper-topic">${esc(topic)}</p>` : ''}
         <h4>${esc(p.title)}</h4>
         <p class="paper-source muted">${esc(p.source || '')}</p>
-        <div class="paper-meter"><span style="width:${best}%"></span></div>
+        ${attempted ? `<div class="paper-meter"><span style="width:${best}%"></span></div>` : ''}
         <div class="paper-foot">
-          ${attempted ? `<span class="best ${best >= 70 ? 'good' : ''}">Best ${best}%</span>` : `<span class="best muted">Not attempted</span>`}
-          <span class="paper-go">Open →</span>
+          ${attempted ? `<span class="best">Best score</span>${scorePill(best)}` : `<span class="best">Not tried yet</span><span class="paper-go">Open</span>`}
         </div>
       </a>`;
   }
@@ -1675,14 +1787,17 @@
     try {
       (await Backend.listSessions()).forEach(s => {
         if (s.key.startsWith(paperId + ':')) {
-          const [, kind, mode] = s.key.split(':');
+          const [, kind, mode, fresh] = s.key.split(':');
+          /* An unseen-only run is another sitting, with its own slot. Read as
+             the full deck's it offered "Resume 3/10" and opened at nought. */
+          if (fresh) return;
           const st = s.state || {};
           if ((st.answered || 0) > 0 && st.answered < st.total) sessions[kind + ':' + mode] = st;
         }
       });
     } catch { /* optional */ }
 
-    function bestFor(kind) { const s = pStats[paperId + ':' + kind]; return s ? `Best ${s.best}% · ${s.attempts} attempt${s.attempts > 1 ? 's' : ''}` : 'Not attempted yet'; }
+    function bestFor(kind) { const s = pStats[paperId + ':' + kind]; return s ? `Best ${s.best}% · ${s.attempts} attempt${s.attempts > 1 ? 's' : ''}` : 'Not tried yet'; }
 
     // Questions from this paper you've already answered ANYWHERE — including
     // inside simulator mocks. Re-reading those wastes revision time, so each
@@ -1693,12 +1808,15 @@
 
     view.innerHTML = `
       <section class="page narrow">
-        <a class="link muted" href="#/library" data-animate>← Theory</a>
-        <header data-animate>
-          <p class="kicker">${esc(path.category?.title || '')}${path.section ? ' · ' + esc(path.section.title) : ''}</p>
-          <h1 class="page-title">${esc(paper.topic || meta.title)}</h1>
-          <p class="muted">${esc(paper.source || meta.source || '')}</p>
-          ${paper.description ? `<p class="paper-desc">${esc(paper.description)}</p>` : ''}
+        <a class="back-link" href="#/library" data-animate>${Icon.svg('back')} All papers</a>
+        <header class="paper-head" data-animate>
+          <span class="chapter-medallion" style="background:${catMeta(meta.categoryId).grad}">${catMeta(meta.categoryId).letter}</span>
+          <div>
+            <h1 class="page-title">${esc(paper.topic || meta.title)}</h1>
+            <p class="muted">${esc([path.category?.title, path.section?.title].filter(Boolean).join(', '))}</p>
+            ${paper.source || meta.source ? `<p class="muted tiny">${esc(paper.source || meta.source)}</p>` : ''}
+            ${paper.description ? `<p class="paper-desc">${esc(paper.description)}</p>` : ''}
+          </div>
         </header>
 
         <div class="run-grid">
@@ -1706,11 +1824,7 @@
           ${emqN ? runCard('EMQ', emqN, bestFor('EMQ'), paperId, sessions, seenIn('EMQ')) : ''}
           ${tfN ? runCard('TF', tfN, bestFor('TF'), paperId, sessions, seenIn('TF')) : ''}
         </div>
-        <p class="muted mode-note">
-          <strong>Exam mode</strong> is timed and shows feedback at the end.
-          <strong>Study mode</strong> shows the answer and rationale immediately after each question.
-          A half-finished paper is saved automatically so you can resume it here.
-        </p>
+        <p class="muted mode-note">A half-finished paper is saved as you go. Come back here to carry on.</p>
       </section>`;
 
     // "skip seen" toggle → point this card's runs at the unseen-only route
@@ -1735,21 +1849,23 @@
   /* The kind is 'TF' everywhere it is stored — in the question key, in the
      route, in the progress row — and "T/F" only where it is read. */
   const kindLabel = k => k === 'TF' ? 'T/F' : k;
+  const kindName = k => ({ SBA: 'Single best answer', EMQ: 'Extended matching', TF: 'True or false' })[k] || k;
 
   function runCard(kind, n, best, paperId, sessions, seen = 0) {
     const fresh = Math.max(0, n - seen);
     const mins = Math.max(5, Math.round(n * 1.8));
-    function actions(mode, label) {
-      const s = sessions[kind + ':' + mode];
+    /* Study first: it is what most people open, and the timed one should be
+       a decision. Each says what it does, on the button itself. */
+    function actions(mode) {
+      const s = sessions[kind + ':' + mode], exam = mode === 'exam';
       const href = `#/quiz/${encodeURIComponent(paperId)}/${kind}/${mode}`;
-      const cls = mode === 'exam' ? 'btn-gold' : 'btn-primary';
-      if (s) {
-        return `<div class="resume-pair">
-          <a class="btn ${cls}" href="${href}">Resume ${label} · ${s.answered}/${s.total}</a>
-          <a class="btn btn-ghost btn-sm" href="#" data-restart="${paperId}:${kind}:${mode}">Restart</a>
-        </div>`;
-      }
-      return `<a class="btn ${cls}" data-run="${mode}" href="${href}">${label}${mode === 'exam' ? ' · ~' + mins + ' min' : ''}</a>`;
+      const name = exam ? 'Exam mode' : 'Study mode';
+      const card = `<a class="mode-btn is-${mode}" ${s ? '' : `data-run="${mode}"`} href="${href}">
+          ${Icon.svg(exam ? 'clock' : 'bulb')}
+          <span><strong>${s ? `Resume ${exam ? 'exam' : 'study'}` : name}</strong>
+            <small>${s ? `${s.answered} of ${s.total} done` : exam ? `Timed, about ${mins} minutes` : 'The reason after each answer'}</small></span></a>`;
+      return s ? `<div class="resume-pair">${card}
+          <a class="btn btn-ghost btn-sm" href="#" data-restart="${paperId}:${kind}:${mode}">Restart</a></div>` : card;
     }
     // Some of this deck may already have come up inside a mock. Skipping those
     // turns a re-read into a pure gap-filling session.
@@ -1763,15 +1879,14 @@
     return `
       <div class="run-card" data-kind="${kind}">
         <div class="run-head">
+          <h2>${kindName(kind)}</h2>
           <span class="chip chip-${kind.toLowerCase()}">${kindLabel(kind)}</span>
-          <span class="run-count">${n} question${n > 1 ? 's' : ''}</span>
-          ${seen > 0 ? `<span class="run-seen" title="Answered before, here or in a mock">${seen} seen</span>` : ''}
         </div>
-        <p class="muted run-best">${best}</p>
+        <p class="muted run-best"><span class="run-count">${n} question${n > 1 ? 's' : ''}</span> · ${best}</p>
         ${freshRow}
         <div class="run-actions">
-          ${actions('exam', 'Exam mode')}
-          ${actions('study', 'Study mode')}
+          ${actions('study')}
+          ${actions('exam')}
         </div>
       </div>`;
   }
@@ -1922,24 +2037,27 @@
 
     const verdict = attempt.percent >= 85 ? { label: 'Distinction-grade', cls: 'good' }
       : attempt.percent >= 70 ? { label: 'On pass trajectory', cls: 'good' }
-      : attempt.percent >= 50 ? { label: 'Building — review below', cls: '' }
+      : attempt.percent >= 50 ? { label: 'Building. Go over the ones below', cls: '' }
       : { label: 'Foundation work needed', cls: 'bad' };
 
     view.innerHTML = `
       <section class="page narrow results-page">
-        <header class="results-head" data-animate>
-          <p class="kicker">${esc(attempt.paperTitle)} · ${attempt.kind} · ${attempt.studyMode ? 'Study' : 'Exam'}${attempt.timedOut ? ' · time expired' : ''}</p>
+        <header class="results-head rs-hero" data-animate>
+          <h1 class="rs-title">${esc(attempt.paperTitle || 'Your result')}</h1>
+          <p class="rs-what">${kindName(attempt.kind)}, ${attempt.studyMode ? 'study' : 'exam'} mode${attempt.timedOut ? ', time ran out' : ''}</p>
           <div class="score-hero"><span id="score-big">0%</span></div>
           <p class="verdict ${verdict.cls}">${verdict.label}</p>
-          <p class="muted">${attempt.maxMarks != null
-              ? `<strong>${attempt.marks} of ${attempt.maxMarks} marks</strong> · ${attempt.correct} of ${attempt.total} answers right`
-              : `${attempt.correct} of ${attempt.total} correct`} ·
-            ${Math.floor(attempt.durationSec / 60)}m ${attempt.durationSec % 60}s ·
-            <strong class="gold">+${attempt.xpGained} XP</strong></p>
+          <ul class="rs-facts">
+            <li>${attempt.maxMarks != null
+              ? `<strong>${attempt.marks} of ${attempt.maxMarks} marks</strong> ${attempt.correct} of ${attempt.total} answers right`
+              : `<strong>${attempt.correct} of ${attempt.total}</strong> correct`}</li>
+            <li><strong>${Math.floor(attempt.durationSec / 60)}m ${attempt.durationSec % 60}s</strong> taken</li>
+            <li><strong>+${attempt.xpGained} XP</strong> earned</li>
+          </ul>
           <div class="results-actions">
-            <a class="btn btn-gold" href="#/quiz/${encodeURIComponent(attempt.paperId)}/${attempt.kind}/${attempt.studyMode ? 'study' : 'exam'}">Retake</a>
-            <a class="btn btn-ghost" href="#/paper/${encodeURIComponent(attempt.paperId)}">Paper</a>
-            <a class="btn btn-ghost" href="#/dashboard">Dashboard</a>
+            <a class="btn btn-white" href="#/quiz/${encodeURIComponent(attempt.paperId)}/${attempt.kind}/${attempt.studyMode ? 'study' : 'exam'}">Try again</a>
+            <a class="btn btn-glass" href="#/paper/${encodeURIComponent(attempt.paperId)}">Open the paper</a>
+            <a class="btn btn-glass" href="#/dashboard">Dashboard</a>
           </div>
         </header>
         ${tfMarksHTML(attempt)}
@@ -1953,15 +2071,15 @@
               return `
                 <article class="review-item ${d.isCorrect ? 'r-correct' : 'r-wrong'}" data-animate>
                   <header class="review-item-head">
-                    <span class="r-badge">${d.isCorrect ? '✓' : '✗'}</span>
-                    <span class="r-num">Q${i + 1}${q.kind === 'EMQ' && q.theme ? ' · ' + esc(q.theme) : ''}</span>
+                    <span class="r-badge">${Icon.svg(d.isCorrect ? 'check' : 'cross')}</span>
+                    <span class="r-num">Question ${i + 1}${q.kind === 'EMQ' && q.theme ? ' · ' + esc(q.theme) : ''}</span>
                   </header>
                   <p class="q-stem">${esc(q.stem)}</p>
                   ${q.lead ? `<p class="q-lead">${esc(q.lead)}</p>` : ''}
-                  <p class="r-line ${d.isCorrect ? 'good' : 'bad'}">${d.chosen == null ? '<span class="bad">Not answered.</span>' : 'Your answer: ' + chosenTxt}</p>
-                  ${!d.isCorrect ? `<p class="r-line good">Correct: ${L}${esc(q.options[q.answer])}</p>` : ''}
+                  <p class="r-line ${d.isCorrect ? 'good' : 'bad'}">${d.chosen == null ? 'Not answered' : '<b>Your answer</b> ' + chosenTxt}</p>
+                  ${!d.isCorrect ? `<p class="r-line good"><b>Correct answer</b> ${L}${esc(q.options[q.answer])}</p>` : ''}
                   ${q.rationale ? `<p class="r-expl">${esc(q.rationale)}</p>` : ''}
-                  ${q.hook ? `<p class="r-hook">💡 ${esc(q.hook)}</p>` : ''}
+                  ${q.hook ? `<p class="r-hook"><strong>Hook:</strong> ${esc(q.hook)}</p>` : ''}
                   ${q.reference ? `<p class="r-ref">§ ${esc(q.reference)}</p>` : ''}
                   <div class="qedit-slot"></div>
                   <div class="r-note" data-note-key="${esc(attempt.paperId + ':' + attempt.kind + ':' + q.number)}"></div>
