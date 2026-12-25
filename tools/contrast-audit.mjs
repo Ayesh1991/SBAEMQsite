@@ -36,7 +36,9 @@ export const ROUTES = [
   '#/editor/review/papers/ca-mid', '#/editor/review/papers/ca-mid@@[data-go="3"]', '#/editor/review/papers/ca-mid@@[data-go="7"]@@#er-next',
   '#/review', '#/profile', '#/subscription', '#/billing',
   '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
-  '#/dev/ads', '#/dev/billing', '#/dev/review', '#/dev/ai', '#/dev/settings', '#/dev/remake'
+  '#/dev/ads', '#/dev/billing', '#/dev/review@@[data-qr-edit]', '#/dev/ai@@#ai-set-price > summary', '#/dev/settings', '#/dev/remake',
+  '#/dev/papers@@.dev-collapse > summary', '#/dev/osce@@[data-edit-osce]', '#/dev/cards', '#/dev/essays', '#/dev/cases', '#/dev/cpd',
+  '#/dev/blueprint@@#bp-edit', '#/dev/tearoom', '#/dev/courses@@.co-card summary', '#/dev/users@@[data-utoggle]'
 ];
 
 /** Runs in the page. Returns one row per text element that fails. */

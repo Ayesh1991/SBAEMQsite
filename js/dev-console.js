@@ -34,6 +34,13 @@ const DevConsole = (() => {
   async function render(view, context, section = 'hub') {
     ctx = context;
     syllabus = await ctx.Data.loadSyllabus();
+    const drawn = draw(view, section);
+    watchTables(view);
+    await drawn;
+    watchTables(view);      // a section that reads before it draws has only just appeared
+  }
+
+  function draw(view, section) {
     if (section === 'papers') return renderPapersSection(view);
     if (section === 'cards') return renderCardsSection(view);
     if (section === 'users') return renderUsersSection(view);
@@ -53,18 +60,102 @@ const DevConsole = (() => {
     return renderHub(view);
   }
 
+  /* ---------------- the frame every section shares (v155) ----------------
+
+     One list decides the front page's cards, the tabs across the top of a
+     section and the section's title, so a new section is added here once.
+     (It still needs its name in render() above and in the route regex in
+     js/app.js.) `waits` names a card in the "Needs you" strip. */
+  const GROUPS = [
+    { name: 'Content', say: 'What candidates study', items: [
+      { id: 'papers', name: 'Papers', title: 'Question papers', icon: 'book', tone: 'violet', say: 'SBA, EMQ and true/false', n: 'hub-papers' },
+      { id: 'osce', name: 'OSCE', title: 'OSCE stations', icon: 'mic', tone: 'blue', say: 'Stations, schemes and tags', n: 'hub-osce' },
+      { id: 'essays', name: 'Essays', title: 'Essay mock papers', icon: 'pen', tone: 'orange', say: 'Mocks and real past papers', n: 'hub-essays' },
+      { id: 'cards', name: 'Flashcards', title: 'Flashcard decks', icon: 'cards', tone: 'violet', say: 'Decks for the Flashcards tab', n: 'hub-decks' },
+      { id: 'cases', name: 'Cases', title: 'Case discussions', icon: 'case', tone: 'red', say: 'Long cases with a viva', n: 'hub-cases' },
+      { id: 'cpd', name: 'CPD', title: 'CPD volumes', icon: 'note', tone: 'green', say: 'TOG self-assessment', n: 'hub-cpd' }] },
+    { name: 'Exams', say: 'What it is all for', items: [
+      { id: 'courses', name: 'Courses', title: 'The exams AUREUM prepares people for', icon: 'cap', tone: 'violet', say: 'Open one, price it, fill it', n: 'hub-courses' },
+      { id: 'blueprint', name: 'Blueprint', title: 'Exam blueprint', icon: 'target', tone: 'blue', say: 'What the daily mock draws from', n: 'hub-bp' },
+      { id: 'remake', name: 'Second edition', title: 'The second edition, topic by topic', icon: 'repeat', tone: 'green', say: 'How far the re-make has got', n: 'hub-remake' }] },
+    { name: 'People and money', say: 'Accounts, payments and sponsors', items: [
+      { id: 'users', name: 'Users', title: 'Users &amp; access', icon: 'people', tone: 'blue', say: 'Approve, grant and bill', n: 'hub-users' },
+      { id: 'billing', name: 'Subscriptions', title: 'Who is paying for what', icon: 'card', tone: 'green', say: 'Course payments by PayHere', n: 'hub-billing' },
+      { id: 'settings', name: 'Settings', title: 'Rates &amp; settings', icon: 'gear', tone: 'violet', say: 'Switches, top-ups, dollar rate', n: 'hub-wallet' },
+      { id: 'ads', name: 'Sponsors', title: 'Campaigns, and what the sponsor is told', icon: 'screen', tone: 'orange', say: 'Shown before the app opens', n: 'hub-ads' }] },
+    { name: 'Upkeep', say: 'Keeping it right', items: [
+      { id: 'review', name: 'Flagged questions', title: 'Flagged questions', icon: 'flag', tone: 'red', say: 'Reported as wrong by somebody', n: 'hub-flags' },
+      { id: 'ai', name: 'AI systems', title: 'AI systems', icon: 'spark', tone: 'violet', say: 'On, off, which model, what cost', n: 'hub-ai' },
+      { id: 'tearoom', name: 'Tea room', title: 'Tea room', icon: 'chat', tone: 'blue', say: 'Wall, chat and moderation', n: 'hub-tea' }] }
+  ];
+
+  /** The top of a section: way back, its neighbours, title, one plain
+      sentence. `tech` is the folder id or file shape, kept but kept quiet.
+      Opens the <section>; the caller closes it. */
+  function frame(id, lead, tech = '') {
+    const g = GROUPS.find(x => x.items.some(i => i.id === id));
+    const it = g.items.find(i => i.id === id);
+    return `<section class="page page-wide dc" data-dc="${id}">
+        <a class="back-link" href="#/dev">${Icon.svg('back')} Developer</a>
+        <nav class="lib-subnav" aria-label="${g.name}">
+          ${g.items.map(x => `<a class="lib-tab${x.id === id ? ' active' : ''}" href="#/dev/${x.id}"${x.id === id ? ' aria-current="page"' : ''}>${x.name}</a>`).join('')}
+        </nav>
+        <header class="dc-head" data-animate>
+          <h1 class="page-title">${it.title}</h1>
+          <p class="muted">${lead}</p>
+          ${tech ? `<p class="dc-tech">${tech}</p>` : ''}
+        </header>`;
+  }
+
+  /* ON A PHONE A TABLE ROW IS A CARD, so each cell has to carry its own
+     column's name. The names are read off the table that was drawn rather
+     than written a second time into fifteen templates. */
+  function labelCells(root) {
+    root.querySelectorAll('.table > thead').forEach(h => {
+      const names = [...h.querySelectorAll('th')].map(t => t.textContent.trim());
+      h.parentElement.querySelectorAll(':scope > tbody > tr').forEach(tr =>
+        [...tr.children].forEach((td, i) => { if (td.colSpan === 1 && names[i]) td.dataset.l = names[i]; }));
+    });
+    /* The tab you are on is on screen, however far along the strip it is. */
+    const nav = root.querySelector('.lib-subnav'), on = nav?.querySelector('.active');
+    if (on && !nav.dataset.set) { nav.dataset.set = '1'; nav.scrollLeft = on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2; }
+  }
+  function watchTables(view) {
+    const root = view.querySelector('.dc');
+    if (!root || root.dataset.watched) return;
+    root.dataset.watched = '1';
+    labelCells(root);
+    new MutationObserver(() => labelCells(root)).observe(root, { childList: true, subtree: true });
+  }
+
   /* ---------------- hub ---------------- */
 
   async function renderHub(view) {
-    const { esc } = ctx;
-    let paperN = '…', deckN = '…', userN = '…';
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          <p class="kicker">DEVELOPER CONSOLE</p>
-          <h1 class="page-title">Mission control</h1>
-          <p class="muted">Backend: <strong>${ctx.Backend.mode === 'cloud' ? 'Supabase (shared)' : 'local (this browser)'}</strong> — pick a workspace.</p>
+      <section class="page page-wide dc" data-dc="hub">
+        <header class="dc-head" data-animate>
+          <h1 class="page-title">Developer</h1>
+          <p class="muted">Everything that runs the site. ${ctx.Backend.mode === 'cloud'
+            ? 'You are working on the shared database.' : 'You are working on this browser’s own copy, not the shared database.'}</p>
         </header>
+        <div class="dh-needs" id="dev-needs" data-animate aria-live="polite">
+          <h2 class="dh-h">Needs you</h2>
+          <p class="muted">Checking what is waiting…</p>
+        </div>
+        <div id="dev-unfiled"></div>
+        ${GROUPS.map(g => `
+        <section class="dh-group" data-animate>
+          <h2 class="dh-h">${g.name} <span>${g.say}</span></h2>
+          <div class="dh-cards">
+            ${g.items.map(x => `
+            <a class="dh-card" href="#/dev/${x.id}">
+              ${Icon.tile(x.icon, x.tone)}
+              <span class="dh-card-t"><strong>${x.name}</strong><span>${x.say}</span>
+                <b class="dh-n" id="${x.n}">…</b></span>
+              ${Icon.svg('chevron')}
+            </a>`).join('')}
+          </div>
+        </section>`).join('')}
         ${/* STAND IN A COURSE — v133. An editor could reach every course's
               CONTENT (the console lists them all) but could only ever LOOK
               at the site as somebody on their own course, because the
@@ -73,158 +164,108 @@ const DevConsole = (() => {
               happens: checking a page across courses is a dozen trips
               otherwise. */''}
         <div id="dev-standin"></div>
-        <div id="dev-unfiled"></div>
-        <div class="dev-hub" data-animate>
-          <a class="dev-hub-card" href="#/dev/papers" style="--hub-accent:linear-gradient(135deg,#5eead4,#3987e5)">
-            <span class="dev-hub-ico">📄</span>
-            <h3>SBA / EMQ importer</h3>
-            <p>Scan Drive for question papers, classify against the curriculum, publish to the library.</p>
-            <span class="dev-hub-count" id="hub-papers">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/cards" style="--hub-accent:linear-gradient(135deg,#a78bfa,#e879b9)">
-            <span class="dev-hub-ico">🃏</span>
-            <h3>Flashcard importer</h3>
-            <p>Scan the flashcard folder, validate decks by content, publish to the Flashcards tab.</p>
-            <span class="dev-hub-count" id="hub-decks">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/users" style="--hub-accent:linear-gradient(135deg,#f4c95d,#e8a33d)">
-            <span class="dev-hub-ico">👥</span>
-            <h3>User management</h3>
-            <p>Registered accounts, AI usage per user, and selective feature unlock.</p>
-            <span class="dev-hub-count" id="hub-users">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/blueprint" style="--hub-accent:linear-gradient(135deg,#34d399,#5eead4)">
-            <span class="dev-hub-ico">🧭</span>
-            <h3>Exam blueprint</h3>
-            <p>The weights behind the adaptive simulator's daily mock. Upload a new version any time.</p>
-            <span class="dev-hub-count" id="hub-bp">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/review" style="--hub-accent:linear-gradient(135deg,#e05263,#e8a33d)">
-            <span class="dev-hub-ico">🚩</span>
-            <h3>Question review</h3>
-            <p>Every question any user flagged as wrong, with their reasoning. Edit, correct or delete — flagged questions stay out of mocks until resolved.</p>
-            <span class="dev-hub-count" id="hub-flags">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/ai" style="--hub-accent:linear-gradient(135deg,#7dd3fc,#a78bfa)">
-            <span class="dev-hub-ico">🤖</span>
-            <h3>AI systems</h3>
-            <p>Every AI engine on the platform: enable, pick the model, choose how the cost is split, and watch the monthly spend per system.</p>
-            <span class="dev-hub-count" id="hub-ai">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/tearoom" style="--hub-accent:linear-gradient(135deg,#e879b9,#7dd3fc)">
-            <span class="dev-hub-ico">☕</span>
-            <h3>Tea room</h3>
-            <p>Wall, chat, refresh cadence and moderation.</p>
-            <span class="dev-hub-count" id="hub-tea">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/essays" style="--hub-accent:linear-gradient(135deg,#f4c95d,#a78bfa)">
-            <span class="dev-hub-ico">📝</span>
-            <h3>Essay importer</h3>
-            <p>Scan Drive for structured-essay mock papers (SAQ/SEQ), validate and publish to the Essay section.</p>
-            <span class="dev-hub-count" id="hub-essays">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/osce" style="--hub-accent:linear-gradient(135deg,#5eead4,#3987e5)">
-            <span class="dev-hub-ico">🎙</span>
-            <h3>OSCE stations</h3>
-            <p>Import spoken OSCE stations (scenario, questions, marking scheme) and publish them to the OSCE tab.</p>
-            <span class="dev-hub-count" id="hub-osce">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/cases" style="--hub-accent:linear-gradient(135deg,#f0abfc,#8b5cf6)">
-            <span class="dev-hub-ico">🩺</span>
-            <h3>Case discussions</h3>
-            <p>Import long cases (vignette, phases, viva questions with model answers) for the Case discussion tab.</p>
-            <span class="dev-hub-count" id="hub-cases">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/settings" style="--hub-accent:linear-gradient(135deg,#f4c95d,#34d399)">
-            <span class="dev-hub-ico">⚙</span>
-            <h3>Rates &amp; settings</h3>
-            <p>The dollar rate, the prepaid wallet, and the top-up requests waiting for your approval.</p>
-            <span class="dev-hub-count" id="hub-wallet">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/courses" style="--hub-accent:linear-gradient(135deg,#e8a33d,#e879b9)">
-            <span class="dev-hub-ico">🎓</span>
-            <h3>Courses</h3>
-            <p>The exams AUREUM prepares people for. Open a new one, fill it with content before anybody can choose it, and set what its candidates are called.</p>
-            <span class="dev-hub-count" id="hub-courses">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/remake" style="--hub-accent:linear-gradient(135deg,#e05263,#f4c95d)">
-            <span class="dev-hub-ico">♻️</span>
-            <h3>Re-make backlog</h3>
-            <p>How far through the second edition, counted in questions rather than topics — what is replaced, what is in review, what has not been started, and which superseded papers are still being offered.</p>
-            <span class="dev-hub-count" id="hub-remake">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/ads" style="--hub-accent:linear-gradient(135deg,#f0abfc,#f4c95d)">
-            <span class="dev-hub-ico">📺</span>
-            <h3>Sponsors</h3>
-            <p>The five-second message before the app opens: campaigns, the approval each one needs before it can run, and the monthly figure a drug company is handed.</p>
-            <span class="dev-hub-count" id="hub-ads">…</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/billing" style="--hub-accent:linear-gradient(135deg,#34d399,#f4c95d)">
-            <span class="dev-hub-ico">⭐</span>
-            <h3>Subscriptions</h3>
-            <p>Who is paying for which course through PayHere, what renews when, and the cancellations PayHere did not confirm — which wait here for you to finish in its portal.</p>
-            <span class="dev-hub-count" id="hub-billing">→</span>
-          </a>
-          <a class="dev-hub-card" href="#/dev/cpd" style="--hub-accent:linear-gradient(135deg,#5eead4,#818cf8)">
-            <span class="dev-hub-ico">📖</span>
-            <h3>CPD importer</h3>
-            <p>Scan Drive for TOG CPD volumes (ogr-cpd-v1/v2, true/false + SBA), validate and publish to Library → CPD.</p>
-            <span class="dev-hub-count" id="hub-cpd">…</span>
-          </a>
-        </div>
       </section>`;
     ctx.FX.viewIn(view);
-    // decorate counts asynchronously (all reads are device-cached)
-    try { paperN = (await ctx.Data.publishedPapers()).length + ' published'; } catch { paperN = '—'; }
-    try { deckN = ((await ctx.Backend.getFlashcardDecks()) || []).length + ' decks live'; } catch { deckN = '—'; }
-    let cpdN = '—';
-    try { const cv = (await ctx.Backend.getCpdVolumes()) || [];
-      const qn = cv.reduce((n, v) => n + (v.sections || []).reduce((m, x) => m + (x.questions || []).length, 0), 0);
-      cpdN = cv.length ? `${cv.length} volume${cv.length !== 1 ? 's' : ''} · ${qn} questions` : 'none yet';
-    } catch { cpdN = 'run schema.sql'; }
-    try { userN = ((await ctx.Backend.listAllUsers()) || []).length + ' accounts'; } catch { userN = 'run schema.sql'; }
-    let bpN = 'bundled default';
-    try { const bp = await Blueprint.load(); if (bp?.sba?.length) bpN = `v${bp.version} · ${bp.sba.length}+${bp.emq.length} topics`; } catch { /* keep default */ }
-    let flagN = '—';
-    try { const fl = (await ctx.Backend.listAllFlags()) || []; const open = new Set(fl.filter(f => !f.resolved).map(f => f.questionKey)).size; flagN = open ? `${open} awaiting review` : 'all clear'; } catch { flagN = 'run schema.sql'; }
-    let aiN = '—';
-    try { const fc = (await ctx.Backend.getAiFeatures()) || {}; const live = AI_FEATURES.filter(f => f.status === 'live' && (fc[f.id]?.enabled ?? f.defaults.enabled)).length; aiN = `${live}/${AI_FEATURES.length} systems on`; } catch { aiN = '—'; }
-    let essayN = '—';
-    try { essayN = ((await ctx.Backend.getEssayPapers()) || []).length + ' papers'; } catch { essayN = 'run schema.sql'; }
-    const put = (id, v) => { const el = view.querySelector(id); if (el) el.textContent = v; };
-    put('#hub-papers', paperN); put('#hub-decks', deckN); put('#hub-users', userN); put('#hub-bp', bpN);
-    let osceN = '—', walN = '—';
-    try { osceN = ((await ctx.Backend.getOsceStations()) || []).length + ' stations'; } catch { osceN = 'run schema.sql'; }
-    /* Money waiting on a person is the one count on this page that someone
-       else is standing still for, so it says so plainly and the card is
-       marked rather than showing a neutral total. */
-    try {
-      const t = (await ctx.Backend.listAllTopUps()) || [];
-      const p = t.filter(x => x.status === 'pending').length;
-      const u = t.filter(x => x.status === 'approved' && x.extracted?.provisional && !x.extracted?.confirmed).length;
-      walN = p || u
-        ? [p ? `${p} to approve` : '', u ? `${u} to confirm` : ''].filter(Boolean).join(' · ')
-        : t.length + ' top-ups';
-      const card = view.querySelector('#hub-wallet')?.closest('.dev-hub-card');
-      if (card) card.classList.toggle('is-waiting', !!(p || u));
-    } catch { walN = 'run schema.sql'; }
-    put('#hub-flags', flagN); put('#hub-ai', aiN); put('#hub-essays', essayN);
-    put('#hub-osce', osceN); put('#hub-wallet', walN);
-    put('#hub-cpd', cpdN);
-    let courseN = '—';
-    try {
-      await Course.load(true);
-      const all = Course.all(), live = Course.live().length;
-      courseN = all.length ? `${live} open · ${all.length - live} being built` : 'run schema.sql';
-    } catch { courseN = 'run schema.sql'; }
-    put('#hub-courses', courseN);
-    /* The hub shows the one number worth seeing from outside the page. */
-    try {
-      const pct = await remakePercent();
-      if (pct != null) put('#hub-remake', pct + '%');
-    } catch { /* decorative */ }
     paintStandIn(view.querySelector('#dev-standin'));
     paintUnfiled(view.querySelector('#dev-unfiled'));
+
+    /* THE COUNTS, AND WHAT IS WAITING. Each read fills its own card and may
+       add to the strip at the top. They run together: one after another,
+       the last card waited for the other fifteen. A read that fails says so
+       on its own card and stops nothing else — and the strip then admits
+       that it could not check everything, because "nothing is waiting" on
+       top of a failed read would be a lie about somebody's money. */
+    const B = ctx.Backend;
+    const many = (n, one, more) => `${n} ${n === 1 ? one : (more || one + 's')}`;
+    const waiting = [];
+    let missed = 0;
+    const need = (order, n, one, more, to, icon, tone) => {
+      if (n) waiting.push({ order, n, words: n === 1 ? one : more, to, icon, tone });
+    };
+    const put = (id, v, quiet) => {
+      const el = view.querySelector('#' + id);
+      if (el) { el.textContent = v; el.classList.toggle('is-quiet', !!quiet); }
+    };
+    const read = async (id, fn) => {
+      try { put(id, await fn()); }
+      catch { missed++; put(id, 'could not be read', true); }
+    };
+    const arr = async p => (await p) || [];
+    await Promise.all([
+      read('hub-papers', async () => many((await ctx.Data.publishedPapers()).length, 'paper')),
+      read('hub-decks', async () => many((await arr(B.getFlashcardDecks())).length, 'deck')),
+      read('hub-osce', async () => many((await arr(B.getOsceStations())).length, 'station')),
+      read('hub-essays', async () => many((await arr(B.getEssayPapers())).length, 'paper')),
+      read('hub-cases', async () => many((await arr(B.getCases())).length, 'case')),
+      read('hub-cpd', async () => many((await arr(B.getCpdVolumes())).length, 'volume')),
+      read('hub-courses', async () => {
+        await Course.load(true);
+        const all = Course.all().length, live = Course.live().length;
+        return `${live} open` + (all > live ? `, ${all - live} being built` : '');
+      }),
+      read('hub-bp', async () => {
+        const bp = await Blueprint.load();
+        return bp?.sba?.length ? `${bp.sba.length} SBA topics, ${bp.emq.length} EMQ themes` : 'none for this course';
+      }),
+      read('hub-remake', async () => {
+        const pct = await remakePercent();
+        return pct == null ? 'not started' : pct + '% re-made';
+      }),
+      read('hub-users', async () => {
+        const us = await arr(B.listAllUsers());
+        need(3, us.filter(u => u.status === 'pending').length, 'new account to approve', 'new accounts to approve', 'users', 'people', 'blue');
+        return many(us.length, 'account');
+      }),
+      read('hub-billing', async () => {
+        const subs = await arr(B.listSubscriptions());
+        need(2, subs.filter(r => r.status === 'active' && r.cancelRequestedAt).length,
+          'cancellation to finish in PayHere', 'cancellations to finish in PayHere', 'billing', 'card', 'red');
+        return subs.filter(r => r.status === 'active').length + ' renewing';
+      }),
+      /* Money waiting on a person comes first: somebody else is standing
+         still for it. */
+      read('hub-wallet', async () => {
+        const t = await arr(B.listAllTopUps());
+        need(0, t.filter(x => x.status === 'pending').length, 'top-up to approve', 'top-ups to approve', 'settings', 'card', 'orange');
+        need(1, t.filter(x => x.status === 'approved' && x.extracted?.provisional && !x.extracted?.confirmed).length,
+          'top-up to check at the bank', 'top-ups to check at the bank', 'settings', 'card', 'orange');
+        return many(t.length, 'top-up');
+      }),
+      read('hub-ads', async () => {
+        const c = await arr(B.listCampaigns());
+        need(6, c.filter(x => !x.approved_at && x.status !== 'ended').length, 'advert to approve', 'adverts to approve', 'ads', 'screen', 'orange');
+        const on = c.filter(x => x.status === 'live').length;
+        return on ? `${on} on air` : 'none on air';
+      }),
+      read('hub-flags', async () => {
+        const open = new Set((await arr(B.listAllFlags())).filter(f => !f.resolved).map(f => f.questionKey)).size;
+        need(4, open, 'flagged question', 'flagged questions', 'review', 'flag', 'red');
+        need(5, (await arr(B.listProposals())).filter(p => p.status === 'pending').length,
+          'proposed correction to approve', 'proposed corrections to approve', 'review', 'edit', 'violet');
+        return open ? `${open} open` : 'none open';
+      }),
+      read('hub-ai', async () => {
+        const fc = (await B.getAiFeatures()) || {};
+        const live = AI_FEATURES.filter(f => f.status === 'live');
+        return `${live.filter(f => fc[f.id]?.enabled ?? f.defaults.enabled).length} of ${live.length} on`;
+      }),
+      read('hub-tea', async () => {
+        const c = { ...TEA_DEFAULTS, ...((await B.getTeaConfig()) || {}) };
+        return `Wall ${c.wallEnabled !== false ? 'on' : 'off'}, chat ${c.chatEnabled !== false ? 'on' : 'off'}`;
+      })
+    ]);
+    const host = view.querySelector('#dev-needs');
+    if (!host) return;                       // they have already moved on
+    waiting.sort((a, b) => a.order - b.order);
+    host.innerHTML = `
+      <h2 class="dh-h">Needs you</h2>
+      ${waiting.length ? `<div class="dh-wait">${waiting.map(w => `
+        <a class="dh-wait-i" href="#/dev/${w.to}">${Icon.tile(w.icon, w.tone)}
+          <span><strong>${w.n}</strong> ${w.words}</span>${Icon.svg('next')}</a>`).join('')}</div>`
+        : `<p class="dh-clear">${Icon.tile(missed ? 'warn' : 'check', missed ? 'orange' : 'green')}
+          <span>${missed ? 'Nothing was found, but not everything could be checked.' : 'Nothing is waiting for you.'}</span></p>`}
+      ${missed ? `<p class="muted tiny">${many(missed, 'count')} could not be read. If this is a new database, run
+        <code>supabase/schema.sql</code>.</p>` : ''}`;
   }
 
   /* ---------------- content filed nowhere ----------------
@@ -257,7 +298,7 @@ const DevConsole = (() => {
     const { esc } = ctx;
     host.innerHTML = `
       <div class="card dev-unfiled" data-animate>
-        <h3 class="card-title">⚠ ${rows.length} item${rows.length > 1 ? 's' : ''} filed under no course</h3>
+        <h3 class="card-title">${rows.length} item${rows.length > 1 ? 's' : ''} filed under no course</h3>
         <p class="muted">Content with no course is readable by editors and by <strong>nobody else</strong> —
           it will not appear in any candidate's bank. That is deliberate, so that nothing leaks out of a paid
           course by accident, but it means these need filing before anyone can see them.</p>
@@ -303,21 +344,12 @@ const DevConsole = (() => {
     });
   }
 
-  const backLink = `<a class="link muted dev-back" href="#/dev">← Developer</a>`;
-
   /* ---------------- section: SBA/EMQ papers ---------------- */
 
   async function renderPapersSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · SBA / EMQ IMPORTER</p>
-          <h1 class="page-title">Question papers</h1>
-          <p class="muted">Source folder: <code>${esc(ctx.cfg.drive.folderId)}</code> ·
-            Backend: <strong>${ctx.Backend.mode === 'cloud' ? 'Supabase (shared)' : 'local (this browser)'}</strong></p>
-        </header>
+      ${frame('papers', 'Import SBA, EMQ and true/false papers, and keep the published ones in order.', `Drive folder <code>${esc(ctx.cfg.drive.folderId)}</code>`)}
 
         <div class="dev-toolbar" data-animate>
           <button class="btn btn-gold" id="dev-scan">Scan Drive for new papers</button>
@@ -333,14 +365,14 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Published papers (…)</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Published papers (…)</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="dev-published"></div>
           </details>
         </div>
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Manual import (paste JSON)</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Manual import (paste JSON)</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <p class="muted">Paste a single paper's JSON (ogr-paper-v1) to validate and publish it directly.
               A paper may carry <strong>sba</strong>, <strong>emq</strong> and <strong>tf</strong> (true/false)
               in any combination — see <code>docs/JSON_FORMAT.md</code>.</p>
@@ -352,7 +384,7 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Manage curriculum</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Manage curriculum</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
           <p class="muted">Add a new category, a section inside a category, or a topic inside a section
             (including <strong>Mock Paper 1, 2, 3…</strong>). New entries appear as targets when you index papers.</p>
           ${/* WHOSE SYLLABUS. A tree belongs to one exam — Anatomy and
@@ -395,7 +427,7 @@ const DevConsole = (() => {
             <p class="curr-msg" id="curr-msg"></p>
           </div>
           <details class="dev-collapse curr-bulk">
-            <summary><span class="card-title">Paste a whole tree</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Paste a whole tree</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <p class="muted">A new course needs a syllabus before a single paper can be filed, and typing
               Anatomy, Physiology, Pathology, Microbiology and Genetics one topic at a time is a hundred
               clicks. Paste the tree instead — it <strong>merges</strong>, so running it twice adds nothing
@@ -447,15 +479,7 @@ const DevConsole = (() => {
   async function renderCardsSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · FLASHCARD IMPORTER</p>
-          <h1 class="page-title">Flashcard decks</h1>
-          <p class="muted">A <strong>separate</strong> pipeline from question papers. Decks are recognised by their
-            content (<code>{ "topic": "…", "cards": [ … ] }</code>), whatever the filename. Published decks
-            appear in the Flashcards tab.</p>
-        </header>
+      ${frame('cards', 'Import decks for the Flashcards tab. A deck is recognised by what is in it, whatever the file is called.', 'File shape <code>{ "topic": "…", "cards": [ … ] }</code>')}
 
         <div class="dev-toolbar" data-animate>
           <button class="btn btn-gold" id="fc-scan">Scan flashcard Drive</button>
@@ -471,14 +495,14 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Published decks (<span id="fc-pub-count">…</span>)</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Published decks (<span id="fc-pub-count">…</span>)</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="fc-published"></div>
           </details>
         </div>
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Paste a deck manually</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Paste a deck manually</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <textarea id="fc-paste" class="dev-textarea" placeholder='{ "topic": "Breech Presentation", "cards": [ { "question": "…", "answer": "…", "keyPoint": "" } ] }'></textarea>
             <button class="btn btn-primary" id="fc-paste-btn" style="margin-top:12px">Validate &amp; stage</button>
             <div id="fc-paste-result"></div>
@@ -509,17 +533,7 @@ const DevConsole = (() => {
     const courses = (() => { try { return Course.all(); } catch { return []; } })();
     if (!courses.some(c => c.id === bpTrack)) bpTrack = '';
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · ADAPTIVE SIMULATOR</p>
-          <h1 class="page-title">Exam blueprint</h1>
-          <p class="muted">Drives which topics the daily mock samples. Upload the blueprint Markdown
-            (YAML front-matter) or JSON. Stored on the server and used across devices; the bundled
-            <code>data/blueprint.md</code> is the fallback <em>for the course it names</em> —
-            every other course starts with no blueprint, because a paper shape transfers to no
-            other exam.</p>
-        </header>
+      ${frame('blueprint', 'Which topics the daily mock draws from, and how heavily. Each course has its own.', 'Upload Markdown with YAML front matter, or JSON. The bundled <code>data/blueprint.md</code> is used only for the course it names.')}
         <div class="card" data-animate>
           ${courses.length ? `
           <label class="field curr-course-wrap" style="max-width:380px"><span>Blueprint for</span>
@@ -527,11 +541,11 @@ const DevConsole = (() => {
               ${courses.map(t => `<option value="${ctx.esc(t.id)}"${t.id === (bpTrack || Course.currentId()) ? ' selected' : ''}>${ctx.esc(t.short)}</option>`).join('')}
             </select></label>` : ''}
           <div class="dev-toolbar">
-            <label class="btn btn-ghost" style="cursor:pointer">⬆ Upload file
+            <label class="btn btn-ghost" style="cursor:pointer">${Icon.svg('upload')} Upload file
               <input type="file" id="bp-file" accept=".md,.markdown,.json,.txt" hidden>
             </label>
-            <button class="btn btn-gold" id="bp-edit">✎ Edit in Studio</button>
-            <button class="btn btn-ghost" id="bp-coverage">🎯 Check coverage</button>
+            <button class="btn btn-gold" id="bp-edit">${Icon.svg('edit')} Edit in Studio</button>
+            <button class="btn btn-ghost" id="bp-coverage">${Icon.svg('target')} Check coverage</button>
             <span class="dev-status" id="bp-status"></span>
           </div>
           <div id="bp-summary"></div>
@@ -620,7 +634,7 @@ const DevConsole = (() => {
     if (!doc) { status.innerHTML = '<span class="bad">No blueprint loaded.</span>'; return; }
     try {
       bpCoverage = await computeCoverage(doc);
-      status.innerHTML = `<span class="good">✓ Scanned ${bpCoverage.total} bank questions.</span>`;
+      status.innerHTML = `<span class="good">Scanned ${bpCoverage.total} bank questions.</span>`;
       if (bpEdit) drawStudio(view); else drawCoverageReport(view, doc, bpCoverage);
     } catch (e) { status.innerHTML = `<span class="bad">${ctx.esc(e.message || e)}</span>`; }
   }
@@ -649,17 +663,10 @@ const DevConsole = (() => {
   async function renderTeaSection(view) {
     try { teaCfg = { ...TEA_DEFAULTS, ...((await ctx.Backend.getTeaConfig?.()) || {}) }; } catch { teaCfg = { ...TEA_DEFAULTS }; }
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · TEA ROOM</p>
-          <h1 class="page-title">Tea room controller</h1>
-          <p class="muted">The wall and the chat are live by polling. Everything below takes effect on each
-            member's next page load.</p>
-        </header>
+      ${frame('tearoom', 'The wall and the chat: how often they refresh, what is switched on, and what has been posted. Changes reach each member on their next page load.')}
 
         <div class="card" data-animate>
-          <h3 class="card-title">⏱ Refresh cadence</h3>
+          <h3 class="card-title">Refresh cadence</h3>
           <p class="muted">How often a member's browser asks for new posts and messages. Lower feels instant and
             costs more egress; the poll is incremental, so an idle board returns almost nothing either way.</p>
           <div class="tea-rows">
@@ -678,7 +685,7 @@ const DevConsole = (() => {
         </div>
 
         <div class="card" data-animate>
-          <h3 class="card-title">🎛 Features &amp; limits</h3>
+          <h3 class="card-title">Features &amp; limits</h3>
           <div class="tea-toggles">
             <label class="dev-up-flag"><label class="dev-flag"><input type="checkbox" id="tea-wall" ${teaCfg.wallEnabled !== false ? 'checked' : ''}><span></span></label> Wall (posts &amp; comments)</label>
             <label class="dev-up-flag"><label class="dev-flag"><input type="checkbox" id="tea-chat" ${teaCfg.chatEnabled !== false ? 'checked' : ''}><span></span></label> Chat (direct &amp; group)</label>
@@ -690,16 +697,16 @@ const DevConsole = (() => {
             <output id="tea-mb-out">${teaCfg.maxUploadMb} MB</output>
           </label>
           <div class="dev-toolbar">
-            <button class="btn btn-gold" id="tea-save">💾 Save settings</button>
-            <button class="btn btn-ghost" id="tea-reset">↺ Defaults</button>
+            <button class="btn btn-gold" id="tea-save">Save settings</button>
+            <button class="btn btn-ghost" id="tea-reset">${Icon.svg('repeat')} Defaults</button>
             <span class="dev-status" id="tea-status"></span>
           </div>
         </div>
 
         <div class="card" data-animate>
-          <h3 class="card-title">🧹 Moderation</h3>
+          <h3 class="card-title">Moderation</h3>
           <p class="muted">Every post on the wall, newest first. As the owner you can remove anything.</p>
-          <div class="dev-toolbar"><button class="btn btn-ghost btn-sm" id="tea-reload">↻ Reload</button>
+          <div class="dev-toolbar"><button class="btn btn-ghost btn-sm" id="tea-reload">${Icon.svg('repeat')} Reload</button>
             <span class="dev-status" id="tea-mod-status"></span></div>
           <div id="tea-posts"><p class="muted">Loading…</p></div>
         </div>
@@ -756,7 +763,7 @@ const DevConsole = (() => {
         if (typeof Cache !== 'undefined') Cache.bust('tearoom-cfg');
         try { await TeaRoom.loadCfg(); } catch {}
         teaCfg = next;
-        status.innerHTML = '<span class="good">✓ Saved — members pick this up on their next load.</span>';
+        status.innerHTML = '<span class="good">Saved — members pick this up on their next load.</span>';
       } catch (err) { status.innerHTML = `<span class="bad">${ctx.esc(err.message || err)}</span>`; }
       e.target.disabled = false;
     });
@@ -769,13 +776,13 @@ const DevConsole = (() => {
     try { list = (await ctx.Backend.listDiscussions?.({ limit: 60 })) || []; } catch { list = []; }
     if (!list.length) { host.innerHTML = `<p class="muted">No posts yet.</p>`; return; }
     host.innerHTML = `<div class="table-scroll"><table class="table">
-      <thead><tr><th>Author</th><th>Post</th><th class="num">💬</th><th class="num">👍</th><th>When</th><th></th></tr></thead>
+      <thead><tr><th>Author</th><th>Post</th><th class="num">Replies</th><th class="num">Likes</th><th>When</th><th></th></tr></thead>
       <tbody>${list.map(p => `<tr>
         <td>${ctx.esc(p.author_name || '')}</td>
         <td>${ctx.esc(String(p.topic || '').slice(0, 90))}${p.kind === 'question' ? ' <span class="chip chip-sba">Q</span>' : ''}</td>
         <td class="num">${p.reply_count || 0}</td><td class="num">${p.reaction_count || 0}</td>
         <td class="muted">${p.created_at ? ctx.esc(new Date(p.created_at).toLocaleDateString()) : ''}</td>
-        <td><button class="link-btn" data-del-post="${ctx.esc(p.id)}">remove</button></td>
+        <td><button class="link-btn qr-danger" data-del-post="${ctx.esc(p.id)}">Remove</button></td>
       </tr>`).join('')}</tbody></table></div>`;
     host.querySelectorAll('[data-del-post]').forEach(b => b.addEventListener('click', async () => {
       if (!confirm('Remove this post and its comments?')) return;
@@ -791,14 +798,7 @@ const DevConsole = (() => {
        in hand before the first one is drawn. */
     try { await Course.load(); } catch { /* the rest of the page still works */ }
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · USER MANAGEMENT</p>
-          <h1 class="page-title">Users &amp; access</h1>
-          <p class="muted">Everyone registered on the site — activity, AI usage, and selective unlock of the
-            advanced features. (Cloud mode needs the updated schema.sql run once.)</p>
-        </header>
+      ${frame('users', 'Everyone with an account: approve them, choose what they can open, and see what their AI use costs.')}
         <div class="card" data-animate>
           <div id="dev-users"><p class="muted">Loading users…</p></div>
         </div>
@@ -839,7 +839,7 @@ const DevConsole = (() => {
         await Course.choose(id);
         /* choose() drops the six course-scoped caches; the console's own
            lists are read fresh on the next render. */
-        msg.textContent = '✓ Now on ' + (Course.current()?.short || id);
+        msg.textContent = 'Now on ' + (Course.current()?.short || id);
         msg.className = 'dev-status good';
       } catch (err) {
         msg.textContent = err.message || String(err); msg.className = 'dev-status bad';
@@ -1019,7 +1019,7 @@ const DevConsole = (() => {
         }
         await commit(custom);
         ta.value = '';
-        tell(`✓ Merged ${nc} categor${nc === 1 ? 'y' : 'ies'}, ${ns} section${ns === 1 ? '' : 's'} and ${nt} topic${nt === 1 ? '' : 's'} into ${courseSel.value}.`, true);
+        tell(`Merged ${nc} categor${nc === 1 ? 'y' : 'ies'}, ${ns} section${ns === 1 ? '' : 's'} and ${nt} topic${nt === 1 ? '' : 's'} into ${courseSel.value}.`, true);
       } catch (err) {
         tell(err.message || String(err), false);
       } finally { e.currentTarget.disabled = false; }
@@ -1063,11 +1063,11 @@ const DevConsole = (() => {
             <td class="muted">${ctx.esc(path.topic?.title || p.topicId || '')}</td>
             <td class="muted">${p.sba || 0}/${p.emq || 0}</td>
             <td class="muted">${edCell(p)}</td>
-            <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(p.id)}" data-mv-table="papers" data-mv-refresh="papers">move</button> ` : ''}${
+            <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(p.id)}" data-mv-table="papers" data-mv-refresh="papers">Move</button> ` : ''}${
               p.file ? '<span class="tiny muted">bundled</span>'
                 : `<button class="link-btn" data-arch="${ctx.esc(p.id)}" data-arch-table="papers" data-arch-to="${Course.isArchived(p) ? '0' : '1'}"
-                     title="${Course.isArchived(p) ? 'Put it back in the bank' : 'Keep the row and its history, stop offering it'}">${Course.isArchived(p) ? 'restore' : 'archive'}</button>
-                   <button class="link-btn" data-unpub="${ctx.esc(p.id)}">unpublish</button>`}</td>
+                     title="${Course.isArchived(p) ? 'Put it back in the bank' : 'Keep the row and its history, stop offering it'}">${Course.isArchived(p) ? 'Restore' : 'Archive'}</button>
+                   <button class="link-btn qr-danger" data-unpub="${ctx.esc(p.id)}">Unpublish</button>`}</td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>` : `<p class="muted">Nothing published through the console yet.</p>`;
@@ -1129,7 +1129,7 @@ const DevConsole = (() => {
         await ctx.Backend.setArchived(b.dataset.archTable, [b.dataset.arch], on);
         (MOVABLE[b.dataset.archTable] || MOVABLE.papers).after();
         await (REFRESHERS[refresher] || refreshPublished)(view);
-      } catch (e) { alert(e.message || e); b.disabled = false; b.textContent = on ? 'archive' : 'restore'; }
+      } catch (e) { alert(e.message || e); b.disabled = false; b.textContent = on ? 'Archive' : 'Restore'; }
     }));
   }
 
@@ -1148,7 +1148,7 @@ const DevConsole = (() => {
     const now = (paper.tracks || [])[0] || '';
     const row = document.createElement('tr');
     row.className = 'dev-move-row';
-    row.innerHTML = `<td colspan="5">
+    row.innerHTML = `<td colspan="${tr.children.length}">
       <div class="dev-move">
         <label class="wl-f"><span>Course</span><select class="sel" data-mv-course>
           ${courses.map(c => `<option value="${esc(c.id)}"${c.id === now ? ' selected' : ''}>${esc(c.short)}${c.isLive ? '' : ' — being built'}</option>`).join('')}
@@ -1215,7 +1215,7 @@ const DevConsole = (() => {
     const newFiles = driveFiles.filter(f => !publishedKeys.has(f.key) && !publishedTitles.has((f.title || '').toLowerCase()) && !declinedSet.has(f.key));
     status.innerHTML = `${driveFiles.length} JSON file${driveFiles.length !== 1 ? 's' : ''} in Drive · <strong>${newFiles.length} new</strong> to index`;
 
-    if (!newFiles.length) { list.innerHTML = `<p class="muted card" style="padding:20px">All Drive papers are already indexed. 🎉</p>`; return; }
+    if (!newFiles.length) { list.innerHTML = `<p class="muted card" style="padding:20px">All Drive papers are already indexed.</p>`; return; }
     list.innerHTML = newFiles.map((f, i) => newFileRow(f, i)).join('');
     newFiles.forEach((f, i) => wireRow(f, i, list));
     stagedNew = newFiles;
@@ -1276,7 +1276,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.declinePaper(f.key);
         row.classList.add('dev-done');
-        row.innerHTML = `<p class="muted">🚫 Declined — this file won't appear in future scans.</p>`;
+        row.innerHTML = `<p class="muted">Declined — this file won't appear in future scans.</p>`;
       } catch (e) { alert('Could not decline: ' + (e.message || e)); }
     });
   }
@@ -1296,7 +1296,7 @@ const DevConsole = (() => {
       ctx.Data.bustPapers?.();                 // new paper is instantly eligible everywhere (incl. mocks)
       if (typeof Cache !== 'undefined') Cache.bust('sim-qindex');
       tagPaperQuestions(meta);                 // AI-tag the new questions in the background
-      msg.textContent = '✓ Published to the library — AI tagging runs in the background.'; msg.className = 'dev-row-msg good';
+      msg.textContent = 'Published to the library — AI tagging runs in the background.'; msg.className = 'dev-row-msg good';
       els.row.classList.add('dev-done');
       els.row.querySelector('[data-role="approve"]').disabled = true;
       await refreshPublished(document.getElementById('view'));
@@ -1394,7 +1394,7 @@ const DevConsole = (() => {
   }
   function deckRow(f, i) {
     return `<div class="dev-row card" data-di="${i}"><div class="dev-row-head">
-      <div><p class="dev-file">🃏 ${ctx.esc(f.title)}</p><p class="muted tiny">${ctx.esc(f.folder || 'root')}${f.deck ? ' · ' + (f.deck.cards || []).length + ' cards' : ''}</p></div>
+      <div><p class="dev-file">${ctx.esc(f.title)}</p><p class="muted tiny">${ctx.esc(f.folder || 'root')}${f.deck ? ' · ' + (f.deck.cards || []).length + ' cards' : ''}</p></div>
       <button class="btn btn-gold btn-sm" data-role="deck-approve" data-i="${i}">Publish deck</button>
     </div><p class="dev-row-msg" data-role="deck-msg" data-i="${i}"></p></div>`;
   }
@@ -1411,7 +1411,7 @@ const DevConsole = (() => {
       (lastDeckScanMeta.truncated ? ` · <span class="bad">list truncated (very large folder) — rescan after publishing for the rest</span>` : '');
     if (!candidates.length) {
       status.innerHTML = `${files.length} JSON file${files.length !== 1 ? 's' : ''} · <strong>all already published</strong>${envWarn}`;
-      list.innerHTML = `<p class="muted">All flashcard decks are already published. 🎉</p>`; return;
+      list.innerHTML = `<p class="muted">All flashcard decks are already published.</p>`; return;
     }
     // Identify decks by CONTENT (topic + cards), not filename — imports old
     // decks regardless of name and quietly skips non-deck JSONs.
@@ -1457,7 +1457,7 @@ const DevConsole = (() => {
       stampCourse(meta, '#fc-import-track', '#fc-import-subject');
       await ctx.Backend.publishFlashcardDeck(meta);
       if (typeof Cache !== 'undefined') Cache.bust('flashcard-decks');
-      msg.textContent = `✓ Published · ${meta.cardCount} cards.`; msg.className = 'dev-row-msg good';
+      msg.textContent = `Published · ${meta.cardCount} cards.`; msg.className = 'dev-row-msg good';
       document.querySelector(`.dev-row[data-di="${i}"]`)?.classList.add('dev-done');
       await refreshDecks(document.getElementById('view'));
     } catch (e) { msg.textContent = e.message; msg.className = 'dev-row-msg bad'; }
@@ -1480,8 +1480,8 @@ const DevConsole = (() => {
     host.innerHTML = decks.length ? `<div class="table-scroll"><table class="table">
       <thead><tr><th>Deck</th><th>Course</th><th>Cards</th><th></th></tr></thead>
       <tbody>${decks.map(d => `<tr><td>${ctx.esc(d.title)}</td><td class="muted">${tagCell(d, courses)}</td><td class="muted">${d.cardCount || d.content?.cards?.length || 0}</td><td>${
-        courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(d.id)}" data-mv-table="flashcard_decks" data-mv-refresh="decks">move</button> ` : ''
-      }<button class="link-btn" data-unpub-deck="${ctx.esc(d.id)}">unpublish</button></td></tr>`).join('')}</tbody>
+        courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(d.id)}" data-mv-table="flashcard_decks" data-mv-refresh="decks">Move</button> ` : ''
+      }<button class="link-btn qr-danger" data-unpub-deck="${ctx.esc(d.id)}">Unpublish</button></td></tr>`).join('')}</tbody>
     </table></div>` : `<p class="muted">No decks published yet.</p>`;
     host.querySelectorAll('[data-unpub-deck]').forEach(b => b.addEventListener('click', async () => {
       if (confirm('Unpublish this deck? Card progress is kept.')) { await ctx.Backend.unpublishFlashcardDeck(b.dataset.unpubDeck); if (typeof Cache !== 'undefined') Cache.bust('flashcard-decks'); await refreshDecks(view); }
@@ -1502,7 +1502,7 @@ const DevConsole = (() => {
       else doc = Blueprint.parseFrontMatter(text);
       if (!(doc.sba || []).length && !(doc.emq || []).length) throw new Error('No blueprint_sba / blueprint_emq buckets found in the file.');
       await bpSave(doc);
-      status.innerHTML = `<span class="good">✓ Saved — ${doc.sba.length} SBA topics, ${doc.emq.length} EMQ themes.</span>`;
+      status.innerHTML = `<span class="good">Saved — ${doc.sba.length} SBA topics, ${doc.emq.length} EMQ themes.</span>`;
       bpEdit = null; bpCoverage = null;
       const v = document.getElementById('view'); v.querySelector('#bp-studio').innerHTML = '';
       await refreshBlueprint(v);
@@ -1585,7 +1585,7 @@ const DevConsole = (() => {
       const ac = cov && cov.areas.find(x => x.area === a);
       const isHit = q && String(a).toLowerCase().includes(q);
       return `<span class="bp-area ${ac ? areaClass(ac.count) : ''} ${isHit ? 'is-hit' : ''}">${ac ? `<b>${ac.count}</b> ` : ''}<input class="bp-area-in" value="${ctx.esc(a)}" size="${Math.min(46, Math.max(8, String(a).length))}" title="Click to edit this specific area">
-        <button class="bp-area-ai" data-act="ai-area" title="Match this wording against the AI tag vocabulary">✨</button>
+        <button class="bp-area-ai" data-act="ai-area" title="Match this wording against the AI tag vocabulary">${Icon.svg('spark')}</button>
         <button class="bp-area-x" data-act="del-area" title="Remove area">×</button></span>`;
     };
     return `<div class="bp-bucket" data-sec="${sec}" data-i="${i}">
@@ -1593,7 +1593,7 @@ const DevConsole = (() => {
         ${isSba ? `<input class="bp-in bp-cat" data-field="category" placeholder="Category" value="${ctx.esc(b.category || '')}">` : ''}
         <input class="bp-in bp-name" data-field="${isSba ? 'subcategory' : 'theme'}" placeholder="${isSba ? 'Subcategory' : 'Theme'}" value="${ctx.esc(name || '')}">
         ${cov ? `<span class="bp-cov ${covClass(cov)}" title="questions in the bank matching this bucket">${cov.matched}/${cov.pool}</span>` : ''}
-        <button class="bp-x" data-act="del-bucket" title="Remove bucket">✕</button>
+        <button class="bp-x" data-act="del-bucket" title="Remove bucket">${Icon.svg('cross')}</button>
       </div>
       <div class="bp-weight-row">
         <input type="range" min="0" max="20" step="1" class="bp-range" data-field="weight" value="${b.weight || 0}">
@@ -1604,7 +1604,7 @@ const DevConsole = (() => {
         ${(b.areas || []).map(areaChip).join('')}
         <span class="bp-area-newwrap">
           <input class="bp-in bp-area-add" data-act="add-area" placeholder="+ specific area, then Enter">
-          <button class="bp-area-ai" data-act="ai-new-area" title="Check this wording against the AI tag vocabulary before adding">✨</button>
+          <button class="bp-area-ai" data-act="ai-new-area" title="Check this wording against the AI tag vocabulary before adding">${Icon.svg('spark')}</button>
         </span>
       </div>
     </div>`;
@@ -1645,20 +1645,20 @@ const DevConsole = (() => {
         <div class="bp-sums">
           <label class="bp-vlabel">v<input type="number" min="1" class="bp-in bp-vnum" id="bp-version" value="${Number(d.version) || 1}" title="Blueprint version — edit freely"></label>
           <span class="bp-sum ${sbaSum === 100 ? 'ok' : 'off'}">SBA Σ <strong id="bp-sum-sba">${sbaSum}</strong></span>
-          <button class="btn btn-ghost btn-sm" data-act="norm-sba">→100</button>
+          <button class="btn btn-ghost btn-sm" data-act="norm-sba">Make them 100</button>
           <span class="bp-sum ${emqSum === 100 ? 'ok' : 'off'}">EMQ Σ <strong id="bp-sum-emq">${emqSum}</strong></span>
-          <button class="btn btn-ghost btn-sm" data-act="norm-emq">→100</button>
+          <button class="btn btn-ghost btn-sm" data-act="norm-emq">Make them 100</button>
         </div>
         <div class="bp-search">
-          <span class="bp-search-ico">⌕</span>
+          <span class="bp-search-ico">${Icon.svg('search')}</span>
           <input type="search" id="bp-find" placeholder="Find a bucket or specific area…" value="${ctx.esc(bpFilter)}" autocomplete="off">
-          ${bpFilter ? '<button class="bp-search-x" data-act="clear-find" title="Clear">✕</button>' : ''}
+          ${bpFilter ? '<button class="bp-search-x" data-act="clear-find" title="Clear">' + Icon.svg('cross') + '</button>' : ''}
         </div>
         <div class="bp-studio-actions">
-          <button class="btn btn-ghost btn-sm" data-act="cover">🎯 Coverage</button>
-          <button class="btn btn-gold btn-sm" data-act="save">💾 Save &amp; apply</button>
-          <button class="btn btn-ghost btn-sm" data-act="export">⬇ Export .md</button>
-          <button class="btn btn-ghost btn-sm" data-act="revert">↺ Revert</button>
+          <button class="btn btn-ghost btn-sm" data-act="cover">${Icon.svg('target')} Coverage</button>
+          <button class="btn btn-gold btn-sm" data-act="save">Save &amp; apply</button>
+          <button class="btn btn-ghost btn-sm" data-act="export">${Icon.svg('download')} Export .md</button>
+          <button class="btn btn-ghost btn-sm" data-act="revert">${Icon.svg('repeat')} Revert</button>
           <button class="btn btn-ghost btn-sm" data-act="close">Close</button>
         </div>
         <span class="dev-status" id="bp-studio-status"></span>
@@ -1677,7 +1677,7 @@ const DevConsole = (() => {
         <div class="bp-pri">${d.priority.map((p, i) => `<div class="bp-pri-row" data-i="${i}">
           <input class="bp-in bp-pri-match" data-pri="match" placeholder="match phrase (appears in question text)" value="${ctx.esc(p.match || '')}">
           <input type="number" step="0.05" min="1" class="bp-in bp-pri-boost" data-pri="boost" value="${p.boost || 1}">
-          <button class="bp-x" data-act="del-pri" title="Remove">✕</button></div>`).join('') || '<p class="muted">No priority boosts.</p>'}</div>
+          <button class="bp-x" data-act="del-pri" title="Remove">${Icon.svg('cross')}</button></div>`).join('') || '<p class="muted">No priority boosts.</p>'}</div>
       </div>`;
     window.scrollTo(0, scrollY);      // redraws must not throw you back to the top
   }
@@ -1806,7 +1806,7 @@ const DevConsole = (() => {
     wrap.innerHTML = `<div class="cov-sheet am-sheet" role="dialog" aria-modal="true">
         <header class="cov-sheet-head">
           <div><p class="kicker">BLUEPRINT · AI TAG MATCH</p><h3>Align this area with the bank</h3></div>
-          <button class="cov-x" aria-label="Close">✕</button>
+          <button class="cov-x" aria-label="Close">${Icon.svg('cross')}</button>
         </header>
         <div class="cov-sheet-body">
           <p class="am-typed">You typed: <strong>${ctx.esc(typed)}</strong>${bucketName ? ` <span class="muted">in ${ctx.esc(bucketName)}</span>` : ''}</p>
@@ -1842,7 +1842,7 @@ const DevConsole = (() => {
           <span class="am-opt-name">${ctx.esc(m.tag)}</span><span class="am-opt-n">${m.n} question${m.n === 1 ? '' : 's'}</span></button>`).join('')}</div></div>`
         : `<p class="muted">No close match on-device — the AI can look harder.</p>`}
       <div class="am-run">
-        <button class="btn btn-ai" id="am-go">✨ Ask the AI to reconcile it</button>
+        <button class="btn btn-ai" id="am-go">${Icon.svg('spark')} Ask the AI to reconcile it</button>
         <span class="am-cost">~${est.toLocaleString()} tokens in · est. ${Billing.usd(estCost, 5)}
           <i>billed to the question-auditor shared pool</i></span>
       </div>
@@ -1931,7 +1931,7 @@ const DevConsole = (() => {
     status.textContent = 'Saving…'; status.className = 'dev-status';
     try {
       await bpSave(JSON.parse(JSON.stringify(bpEdit)));   // persists + busts cache → next mock uses it
-      status.innerHTML = `<span class="good">✓ Saved v${bpEdit.version} — the next mock uses it.</span>`;
+      status.innerHTML = `<span class="good">Saved v${bpEdit.version} — the next mock uses it.</span>`;
       await refreshBlueprint(view);
     } catch (e) { status.innerHTML = `<span class="bad">${ctx.esc(e.message || e)}</span>`; }
     bpSaving = false; if (btn) btn.disabled = false;
@@ -2071,20 +2071,20 @@ const DevConsole = (() => {
             <button class="dev-user-head" data-utoggle="${i}" aria-expanded="false">
               <span class="dev-user-id"><strong>${ctx.esc(u.name || '')}</strong><span class="muted tiny">${ctx.esc(u.email || '')}</span></span>
               ${stChip}
-              <span class="chip ${paid ? 'pr-st-approved' : 'pr-st-rejected'}">${paid ? '💳 Paid' : 'Unpaid'}</span>
+              <span class="chip ${paid ? 'pr-st-approved' : 'pr-st-rejected'}">${paid ? 'Paid' : 'Unpaid'}</span>
               <span class="dev-cost">${Billing.usd(c.thisMonth)}<span class="muted tiny">/mo</span></span>
               ${isDev ? '' : b0.onPrepaid
                 ? `<span class="dev-bal ${b0.balanceLkr <= 0 ? 'is-empty' : b0.balanceLkr < 200 ? 'is-low' : ''}"
                     title="Prepaid balance — topped up ${Wallet.lkr(b0.creditedLkr)}, used ${Wallet.lkr(b0.spentLkr)} since ${ctx.esc(b0.since)}">${
                     Wallet.lkr(b0.balanceLkr)}</span>`
                 : `<span class="dev-bal is-none" title="Has never topped up — the prepaid gate does not apply">no top-up</span>`}
-              <span class="dc-caret">▸</span>
+              <span class="dc-caret">${Icon.svg('chevron')}</span>
             </button>
             <div class="dev-user-panel" hidden>
               ${isDev ? '<p class="muted tiny">This is you — every feature is always on for the developer.</p>' : `
               <div class="dev-up-grid">
                 <div class="dev-up-block dev-up-pay">
-                  <h4>💳 Payment</h4>
+                  <h4>Payment</h4>
                   <label class="dev-flag"><input type="checkbox" data-uflag="paid" data-uid="${ctx.esc(u.id)}" ${u.featureFlags?.paid ? 'checked' : ''}><span></span></label>
                   <p class="tiny muted">${u.featureFlags?.paid ? 'Paid — all granted features active.' : 'Unpaid — AI, Simulator and Flashcards disabled; 30 questions/day cap.'}</p>
                 </div>
@@ -2122,9 +2122,9 @@ const DevConsole = (() => {
                 </div>
                 <div class="dev-up-block">
                   <h4>Account status</h4>
-                  ${u.status === 'pending' ? `<button class="btn btn-gold btn-sm" data-approve="${ctx.esc(u.id)}">✓ Approve</button>
+                  ${u.status === 'pending' ? `<button class="btn btn-gold btn-sm" data-approve="${ctx.esc(u.id)}">${Icon.svg('check')} Approve</button>
                     <button class="btn btn-ghost btn-sm qr-danger" data-deny="${ctx.esc(u.id)}">Deny</button>`
-                  : u.status === 'denied' ? `<button class="btn btn-gold btn-sm" data-approve="${ctx.esc(u.id)}">✓ Approve</button>`
+                  : u.status === 'denied' ? `<button class="btn btn-gold btn-sm" data-approve="${ctx.esc(u.id)}">${Icon.svg('check')} Approve</button>`
                   : `<button class="btn btn-ghost btn-sm qr-danger" data-deny="${ctx.esc(u.id)}">Revoke access</button>`}
                 </div>
                 <div class="dev-up-block">
@@ -2158,7 +2158,7 @@ const DevConsole = (() => {
                         wallet does not gate them — Paid does, as it always did.${b0.beforeLkr > 0.005
                         ? ` They have used ${Wallet.lkr(b0.beforeLkr)} of AI, settled outside the wallet.` : ''}
                         Their meter starts on the day of their first top-up.</span>`}</p>
-                  <button class="btn btn-ghost btn-sm" data-bill="${ctx.esc(u.id)}">🧾 Generate bill</button>
+                  <button class="btn btn-ghost btn-sm" data-bill="${ctx.esc(u.id)}">${Icon.svg('note')} Generate bill</button>
                 </div>
               </div>`}
             </div>
@@ -2179,7 +2179,7 @@ const DevConsole = (() => {
       cb.disabled = true;
       try {
         await ctx.Backend.setUserFeature(cb.dataset.uid, cb.dataset.uflag, cb.checked);
-        msgEl.textContent = `✓ ${cb.dataset.uflag} ${cb.checked ? 'enabled' : 'disabled'} — takes effect on their next page load.`;
+        msgEl.textContent = `${cb.dataset.uflag} ${cb.checked ? 'enabled' : 'disabled'} — takes effect on their next page load.`;
         msgEl.className = 'dev-row-msg good';
         if (cb.dataset.uflag === 'paid') await refreshUsers(view);
       } catch (e) {
@@ -2208,7 +2208,7 @@ const DevConsole = (() => {
         sel.disabled = true;
         try {
           await ctx.Backend.setUserRole(sel.dataset.urole, sel.value);
-          msgEl.textContent = `✓ Role set to ${sel.value} — takes effect on their next page load.`;
+          msgEl.textContent = `Role set to ${sel.value} — takes effect on their next page load.`;
           msgEl.className = 'dev-row-msg good';
         } catch (e) {
           sel.value = was;
@@ -2230,8 +2230,8 @@ const DevConsole = (() => {
           await ctx.Backend.grantEnrolment(sel.dataset.uenrol, sel.dataset.track,
             sel.value || 'expired', null);
           msgEl.textContent = sel.value
-            ? `✓ ${sel.dataset.track}: ${sel.value}.`
-            : `✓ ${sel.dataset.track}: access removed.`;
+            ? `${sel.dataset.track}: ${sel.value}.`
+            : `${sel.dataset.track}: access removed.`;
           msgEl.className = 'dev-row-msg good';
         } catch (e) {
           sel.value = was;
@@ -2294,14 +2294,7 @@ const DevConsole = (() => {
 
   async function renderReviewSection(view) {
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · QUESTION REVIEW</p>
-          <h1 class="page-title">Flagged questions</h1>
-          <p class="muted">Everything any user flagged as wrong, wherever they were practising. A flagged question is
-            <strong>kept out of new mocks</strong> until you fix it here and mark it resolved.</p>
-        </header>
+      ${frame('review', 'Questions somebody flagged as wrong. Each one stays <strong>out of new mocks</strong> until you fix it here and mark it resolved.')}
         <div id="qr-props" data-animate></div>
         <div id="qr-list" data-animate><p class="muted">Loading flags…</p></div>
       </section>`;
@@ -2328,7 +2321,7 @@ const DevConsole = (() => {
 
     host.innerHTML = `
       <div class="card">
-        <h3 class="card-title">🤝 Community proposals awaiting your approval (${props.length})</h3>
+        <h3 class="card-title">Community proposals awaiting your approval (${props.length})</h3>
         <p class="muted">Peer-reviewed fixes. Nothing has changed yet — approving publishes the proposed version to everyone
           and resolves the flags; rejecting discards it.</p>
         ${props.map((pr, i) => {
@@ -2338,20 +2331,20 @@ const DevConsole = (() => {
           <div class="dev-row qr-card" data-prop="${i}">
             <div class="dev-row-head">
               <div>
-                <p class="dev-file">✎ ${ctx.esc(titleOf(paperId))} · <span class="chip chip-${(kind || 'sba').toLowerCase()}">${ctx.esc(kind)}</span> Q${num}</p>
+                <p class="dev-file">${ctx.esc(titleOf(paperId))} · <span class="chip chip-${(kind || 'sba').toLowerCase()}">${ctx.esc(kind)}</span> Q${num}</p>
                 <p class="muted tiny">Reviewed by <strong>${ctx.esc(pr.reviewerName || pr.reviewerEmail)}</strong> <span class="muted">${ctx.esc(pr.reviewerEmail)}</span> · ${new Date(pr.created).toLocaleDateString()}</p>
                 <p class="muted tiny">Flagged by: ${flaggersOf(pr.questionKey).join(' · ') || '<span class="muted">(flag records resolved/unavailable)</span>'}</p>
               </div>
               <div class="qr-actions">
-                <button class="btn btn-gold btn-sm" data-prop-ok="${i}">✓ Approve &amp; publish</button>
+                <button class="btn btn-gold btn-sm" data-prop-ok="${i}">${Icon.svg('check')} Approve &amp; publish</button>
                 <button class="btn btn-ghost btn-sm qr-danger" data-prop-no="${i}">Reject</button>
               </div>
             </div>
             <div class="qr-prop-body">
-              <p class="qr-prop-note">💬 <em>${ctx.esc(pr.note || '(no reasoning given)')}</em></p>
+              <p class="qr-prop-note"><em>${ctx.esc(pr.note || '(no reasoning given)')}</em></p>
               ${pd.theme ? `<p class="tiny"><strong>Theme:</strong> ${ctx.esc(pd.theme)}</p>` : ''}
               <p class="tiny"><strong>Stem:</strong> ${ctx.esc(pd.stem || '')}</p>
-              <p class="tiny"><strong>Options:</strong> ${(pd.options || []).map((o, oi) => `${oi === pd.answer ? '<strong class="good">' : ''}${ctx.esc(o)}${oi === pd.answer ? ' ✓</strong>' : ''}`).join(' · ')}</p>
+              <p class="tiny"><strong>Options:</strong> ${(pd.options || []).map((o, oi) => `${oi === pd.answer ? '<strong class="good">' : ''}${ctx.esc(o)}${oi === pd.answer ? ' (correct)</strong>' : ''}`).join(' · ')}</p>
               ${pd.rationale ? `<p class="tiny"><strong>Rationale:</strong> ${ctx.esc(pd.rationale)}</p>` : ''}
             </div>
             <p class="dev-row-msg" data-prop-msg="${i}"></p>
@@ -2368,7 +2361,7 @@ const DevConsole = (() => {
           await applyProposal(pr);
           await ctx.Backend.setProposalStatus(pr.id, 'approved');
           await ctx.Backend.resolveFlags(pr.questionKey);
-          msg.textContent = '✓ Published and resolved.'; msg.className = 'dev-row-msg good';
+          msg.textContent = 'Published and resolved.'; msg.className = 'dev-row-msg good';
           await refreshProposals(view); await refreshFlags(view);
         } catch (err) { msg.textContent = err.message || String(err); msg.className = 'dev-row-msg bad'; e.target.disabled = false; }
       });
@@ -2417,7 +2410,7 @@ const DevConsole = (() => {
     const openGroups = Object.values(groups).filter(g => g.open);
     const doneCount = Object.values(groups).length - openGroups.length;
     if (!openGroups.length) {
-      host.innerHTML = `<p class="muted card" style="padding:20px">🎉 No open flags — the bank is clean.${doneCount ? ` (${doneCount} previously resolved.)` : ''}</p>`;
+      host.innerHTML = `<p class="muted card" style="padding:20px">No open flags — the bank is clean.${doneCount ? ` (${doneCount} previously resolved.)` : ''}</p>`;
       return;
     }
     const papers = await ctx.Data.publishedPapers();
@@ -2428,13 +2421,13 @@ const DevConsole = (() => {
       <div class="dev-row card qr-card" data-qr="${i}">
         <div class="dev-row-head">
           <div>
-            <p class="dev-file">🚩 ${ctx.esc(titleOf(paperId))} · <span class="chip chip-${(kind || 'sba').toLowerCase()}">${ctx.esc(kind)}</span> Q${num}</p>
+            <p class="dev-file">${ctx.esc(titleOf(paperId))} · <span class="chip chip-${(kind || 'sba').toLowerCase()}">${ctx.esc(kind)}</span> Q${num}</p>
             <p class="muted tiny">${g.reports.length} report${g.reports.length > 1 ? 's' : ''} · latest ${new Date(g.reports[0].updated || Date.now()).toLocaleDateString()}</p>
           </div>
           <div class="qr-actions">
-            <button class="btn btn-ghost btn-sm" data-qr-edit="${i}">✎ Open editor</button>
-            <button class="btn btn-ghost btn-sm" data-qr-audit="${i}">🤖 AI audit</button>
-            <button class="btn btn-gold btn-sm" data-qr-resolve="${i}">✓ Resolve</button>
+            <button class="btn btn-ghost btn-sm" data-qr-edit="${i}">${Icon.svg('edit')} Open editor</button>
+            <button class="btn btn-ghost btn-sm" data-qr-audit="${i}">${Icon.svg('spark')} AI audit</button>
+            <button class="btn btn-gold btn-sm" data-qr-resolve="${i}">${Icon.svg('check')} Resolve</button>
           </div>
         </div>
         <div class="qr-reports">${g.reports.map(r => `
@@ -2453,7 +2446,7 @@ const DevConsole = (() => {
       host.querySelector(`[data-qr-audit="${i}"]`).addEventListener('click', () => runAudit(host, g, i, msg));
       host.querySelector(`[data-qr-resolve="${i}"]`).addEventListener('click', async () => {
         if (!confirm('Mark every report on this question as resolved? It becomes eligible for mocks again.')) return;
-        try { await ctx.Backend.resolveFlags(g.qkey); msg.textContent = '✓ Resolved.'; msg.className = 'dev-row-msg good'; await refreshFlags(view); }
+        try { await ctx.Backend.resolveFlags(g.qkey); msg.textContent = 'Resolved.'; msg.className = 'dev-row-msg good'; await refreshFlags(view); }
         catch (e) { msg.textContent = 'Could not resolve: ' + (e.message || e); msg.className = 'dev-row-msg bad'; }
       });
     });
@@ -2484,9 +2477,9 @@ const DevConsole = (() => {
         </label>
         <label>Rationale<textarea data-f="rationale">${ctx.esc(q.rationale || q.explanation || '')}</textarea></label>
         <div class="qedit-btns">
-          <button class="btn btn-gold btn-sm" data-f="save">💾 Save &amp; resolve flags</button>
+          <button class="btn btn-gold btn-sm" data-f="save">Save &amp; resolve flags</button>
           <button class="btn btn-ghost btn-sm" data-f="saveonly">Save only</button>
-          <button class="btn btn-ghost btn-sm qr-danger" data-f="delete">🗑 Delete question</button>
+          <button class="btn btn-ghost btn-sm qr-danger" data-f="delete">${Icon.svg('trash')} Delete question</button>
         </div>
         <p class="tiny muted">Deleting renumbers later questions in this paper — their notes/stats keys shift. Prefer editing.</p>
       </div>`;
@@ -2511,7 +2504,7 @@ const DevConsole = (() => {
         q.answer = ans;
         if (loc.type === 'sba') { q.options = opts; q.lead = val('lead') || ''; }
         else { loc.block.options = opts; if (val('theme')) loc.block.theme = val('theme'); }
-        await republish(resolve ? '✓ Question corrected, published to everyone, flags resolved.' : '✓ Question corrected and published.');
+        await republish(resolve ? 'Question corrected, published to everyone, flags resolved.' : 'Question corrected and published.');
         if (resolve) { await ctx.Backend.resolveFlags(g.qkey); await refreshFlags(view); }
       } catch (e) { msg.textContent = e.message || String(e); msg.className = 'dev-row-msg bad'; }
     }
@@ -2520,7 +2513,7 @@ const DevConsole = (() => {
       try {
         if (loc.type === 'sba') loc.arr.splice(loc.i, 1);
         else { loc.block.stems.splice(loc.si, 1); if (!loc.block.stems.length) { const blocks = loaded.paper.emq || loaded.paper.themes; blocks.splice(blocks.indexOf(loc.block), 1); } }
-        await republish('✓ Question deleted from the paper.');
+        await republish('Question deleted from the paper.');
         await ctx.Backend.resolveFlags(g.qkey);
         await refreshFlags(view);
       } catch (e) { msg.textContent = e.message || String(e); msg.className = 'dev-row-msg bad'; }
@@ -2547,7 +2540,7 @@ const DevConsole = (() => {
       });
       msg.textContent = '';
       hostEl.dataset.open = '1';
-      hostEl.innerHTML = `<div class="qr-audit"><h4>🤖 Examiner audit <span class="tiny muted">${ctx.esc(data.model || '')}</span></h4>${md(data.text)}</div>` + hostEl.innerHTML;
+      hostEl.innerHTML = `<div class="qr-audit"><h4>Examiner audit <span class="tiny muted">${ctx.esc(data.model || '')}</span></h4>${md(data.text)}</div>` + hostEl.innerHTML;
     } catch (e) { msg.textContent = e.message || String(e); msg.className = 'dev-row-msg bad'; }
   }
 
@@ -2579,108 +2572,84 @@ const DevConsole = (() => {
     { id: 'dev',       label: 'Developer absorbs the cost' }
   ];
   const AI_FEATURES = [
-    { id: 'ai_tutor', name: '✨ AI tutor', status: 'live', billing: 'per-user',
+    { id: 'ai_tutor', name: 'AI tutor', status: 'live', billing: 'per-user',
       desc: 'Explore-with-AI explanations and follow-up chat on every question. Each user pays for their own tokens.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'per-user' } },
-    { id: 'ai_coach', name: '🎯 Mock coach', status: 'live', billing: 'per-user',
+    { id: 'ai_coach', name: 'Mock coach', status: 'live', billing: 'per-user',
       desc: 'Post-mock study plan built from per-topic scores + the blueprint\'s examiner tendencies.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'per-user' } },
-    { id: 'auto_flashcards', name: '🃏 AI flashcards from mistakes', status: 'live', billing: 'per-user',
+    { id: 'auto_flashcards', name: 'AI flashcards from mistakes', status: 'live', billing: 'per-user',
       desc: 'Wrong answers become spaced-repetition cards in a personal deck. Grant per user with the AI cards flag in Users & access.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'per-user' } },
-    { id: 'question_tagger', name: '🏷 Question tagger', status: 'live', billing: 'shared',
+    { id: 'question_tagger', name: 'Question tagger', status: 'live', billing: 'shared',
       desc: 'AI classifies every bank question onto the blueprint\'s topics (+ guideline + difficulty estimate) so mock selection is exact, not keyword-guessed. Runs once per question — never re-tags.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'simulator' } },
-    { id: 'behaviour_insights', name: '🔬 Behaviour insights', status: 'live', billing: 'shared',
+    { id: 'behaviour_insights', name: 'Behaviour insights', status: 'live', billing: 'shared',
       desc: 'Analyses the tracked interaction data — dwell times, answer changes, what users literally ask the tutor — and reports what the cohort finds hard and why.',
       defaults: { enabled: true, provider: 'claude', model: 'claude-haiku-4-5-20251001', split: 'simulator' } },
-    { id: 'question_auditor', name: '⚖️ Question auditor', status: 'live', billing: 'shared',
+    { id: 'question_auditor', name: 'Question auditor', status: 'live', billing: 'shared',
       desc: 'Chief-examiner audit of flagged questions: verdict against current NICE/RCOG/SLCOG guidance + a paste-ready correction.',
       defaults: { enabled: true, provider: 'claude', model: 'claude-haiku-4-5-20251001', split: 'dev' } },
-    { id: 'osce_marker', name: '🎙 OSCE examiner & marker', status: 'live', billing: 'per-user',
+    { id: 'osce_marker', name: 'OSCE examiner & marker', status: 'live', billing: 'per-user',
       desc: 'Spoken 15-minute stations. The candidate answers out loud; the model listens to the recording, ' +
         'transcribes it and marks every point of the station\'s scheme, then writes the examiner\'s verdict. ' +
         'Audio is ~32 tokens a second, so a whole station is about 29k input tokens — pennies on Flash-Lite. ' +
         'The station itself reads its questions aloud and probes thin answers with no model call at all.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'per-user' } },
-    { id: 'whisper_asr', name: '🗣 Whisper transcription', status: 'live', billing: 'free',
+    { id: 'whisper_asr', name: 'Whisper transcription', status: 'live', billing: 'free',
       desc: 'Turns the station recording into words on Groq\'s free tier. This is the only way an iPad gets a ' +
         'transcript at all — Safari has never shipped a recogniser — and it is far more accurate than the ones ' +
         'that have, because the scheme\'s own vocabulary is passed as a spelling hint. Costs nothing, marks ' +
         'nothing: the transcript still goes to the marker you chose. Falls back to the browser when the free ' +
         'quota runs out.',
       defaults: { enabled: true, provider: 'groq', model: 'auto', split: 'free' } },
-    { id: 'examiner_voice', name: '🎙 Spoken examiner', status: 'live', billing: 'free',
+    { id: 'examiner_voice', name: 'Spoken examiner', status: 'live', billing: 'free',
       desc: 'Reads each question aloud in a real voice instead of the browser\'s synthesiser, and mixes that ' +
         'audio straight into the recording — so the tape carries both voices even through headphones, which the ' +
         'speaker-bleed trick cannot manage. Prefetched while the candidate reads the scenario, so nothing waits ' +
         'mid-station. Falls back to the browser voice.',
       defaults: { enabled: true, provider: 'groq', model: 'auto', split: 'free' } },
-    { id: 'topup_reader', name: '🧾 Payment slip reader', status: 'live', billing: 'per-user',
+    { id: 'topup_reader', name: 'Payment slip reader', status: 'live', billing: 'per-user',
       desc: 'Reads an uploaded bank slip and pulls out the amount, the payer\'s reference and the transaction ' +
         'number so a top-up can be approved in one click. Deliberately the cheapest call in the app: the image is ' +
         'shrunk client-side, the prompt is JSON-only and capped at 400 tokens. Billed to the payer as a handling fee.',
       defaults: { enabled: true, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'per-user' } },
-    { id: 'viva_examiner', name: '🎓 Viva examiner', status: 'planned', billing: 'per-user',
+    { id: 'viva_examiner', name: 'Viva examiner', status: 'planned', billing: 'per-user',
       desc: 'Structured AI viva: presents a case, questions stepwise, pushes back on vague answers, scores against a rubric. The one thing candidates cannot practise alone.',
       defaults: { enabled: false, provider: 'claude', model: 'claude-haiku-4-5-20251001', split: 'per-user' } },
-    { id: 'readiness_forecaster', name: '📈 Readiness forecaster', status: 'planned', billing: 'shared',
+    { id: 'readiness_forecaster', name: 'Readiness forecaster', status: 'planned', billing: 'shared',
       desc: 'Ability-model (Elo/Rasch) pass-probability with a confidence band, narrated weekly: "66% ± 4 — borderline; close it in 3 weeks at current pace."',
       defaults: { enabled: false, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'simulator' } },
-    { id: 'weekly_digest', name: '📬 Weekly digest', status: 'planned', billing: 'shared',
+    { id: 'weekly_digest', name: 'Weekly digest', status: 'planned', billing: 'shared',
       desc: 'Sunday summary per user: readiness trend, 3 weakest topics, due flashcards, next week\'s plan.',
       defaults: { enabled: false, provider: 'gemini', model: 'gemini-3.1-flash-lite', split: 'all' } },
-    { id: 'rationale_enhancer', name: '📚 Rationale enhancer', status: 'planned', billing: 'shared',
+    { id: 'rationale_enhancer', name: 'Rationale enhancer', status: 'planned', billing: 'shared',
       desc: 'Upgrades thin rationales across the bank with guideline-cited explanations (batch, one-off per question).',
       defaults: { enabled: false, provider: 'claude', model: 'claude-haiku-4-5-20251001', split: 'simulator' } }
   ];
 
   async function renderAiSection(view) {
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · AI SYSTEMS</p>
-          <h1 class="page-title">AI mission control</h1>
-          <p class="muted">Every AI engine on the platform. You decide: on or off, which model runs it, and who the
-            tokens are billed to. Shared jobs run <strong>once per unit of work</strong> — nothing re-analyses the same data twice.</p>
-        </header>
+      ${frame('ai', 'Every AI engine on the site: switch it, choose its model, decide who pays, and watch what it costs this month.')}
         <div class="card" data-animate>
-          <h3 class="card-title">💲 Model pricing</h3>
-          <p class="muted">No AI provider returns a dollar figure — Gemini, Anthropic and OpenAI all report
-            <strong>token counts only</strong>. Costs are therefore computed here, so these rates are the single
-            source of truth for every invoice and for what users see in their Profile. USD per 1,000,000 tokens.</p>
-          <div id="price-table"></div>
-          <div class="dev-toolbar">
-            <button class="btn btn-ghost btn-sm" id="price-add">+ Add model</button>
-            <button class="btn btn-gold btn-sm" id="price-save">💾 Save rates</button>
-            <button class="btn btn-ghost btn-sm" id="price-reset" title="Revert to the rates shipped in config.js">↺ Defaults</button>
-            <span class="dev-status" id="price-status"></span>
-          </div>
-        </div>
-        <div class="card" data-animate>
-          <h3 class="card-title">⚡ Groq — the free tier</h3>
-          <p class="muted">Transcription and the examiner's voice. This asks your account what it can actually run,
-            then speaks a sentence and reads it back — so “is Groq working” is answered by a round trip rather than a
-            guess. A free tier retires models without notice, which is exactly how this went quiet before.</p>
-          <div class="dev-toolbar">
-            <button class="btn btn-gold" id="groq-check">🔎 Check Groq now</button>
-            <span class="dev-status" id="groq-status"></span>
-          </div>
-          <div id="groq-out"></div>
+          <h3 class="card-title">Every system</h3>
+          <p class="muted">Changes save instantly and take effect on users' next page load. “Split” decides whose invoice carries a shared job's tokens.</p>
+          <div id="ai-feats"><p class="muted">Loading…</p></div>
+          <p class="dev-row-msg" id="ai-msg"></p>
         </div>
 
         <div class="card" data-animate>
-          <h3 class="card-title">🏷 Question tagger</h3>
+          <h3 class="card-title">Question tagger</h3>
           <p class="muted" id="tag-status">Checking bank…</p>
           <div class="dev-toolbar">
             <button class="btn btn-gold" id="tag-run" disabled>Tag remaining questions</button>
-            <button class="btn btn-ghost" id="tag-stop" hidden>⏸ Stop</button>
+            <button class="btn btn-ghost" id="tag-stop" hidden>Stop</button>
             <span class="dev-status" id="tag-progress"></span>
           </div>
         </div>
+
         <div class="card" data-animate>
-          <h3 class="card-title">🔬 Behaviour insights</h3>
+          <h3 class="card-title">Behaviour insights</h3>
           <p class="muted">One click analyses the latest tracked behaviour (dwell, answer changes, tutor questions). Run it weekly, not daily — the data needs time to accumulate.</p>
           <div class="dev-toolbar">
             <button class="btn btn-gold" id="ins-run">Analyse behaviour data</button>
@@ -2688,11 +2657,33 @@ const DevConsole = (() => {
           </div>
           <div id="ins-out"></div>
         </div>
+
         <div class="card" data-animate>
-          <h3 class="card-title">Systems registry</h3>
-          <p class="muted">Changes save instantly and take effect on users' next page load. “Split” decides whose invoice carries a shared job's tokens.</p>
-          <div id="ai-feats"><p class="muted">Loading…</p></div>
-          <p class="dev-row-msg" id="ai-msg"></p>
+          <h3 class="card-title">Groq — the free tier</h3>
+          <p class="muted">Transcription and the examiner's voice. This asks your account what it can actually run,
+            then speaks a sentence and reads it back — so “is Groq working” is answered by a round trip rather than a
+            guess. A free tier retires models without notice, which is exactly how this went quiet before.</p>
+          <div class="dev-toolbar">
+            <button class="btn btn-gold" id="groq-check">${Icon.svg('search')} Check Groq now</button>
+            <span class="dev-status" id="groq-status"></span>
+          </div>
+          <div id="groq-out"></div>
+        </div>
+
+        <div class="card" data-animate>
+          <details class="dev-collapse" id="ai-set-price">
+            <summary><span class="card-title">Model pricing</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+          <p class="muted">No AI provider returns a dollar figure — Gemini, Anthropic and OpenAI all report
+            <strong>token counts only</strong>. Costs are therefore computed here, so these rates are the single
+            source of truth for every invoice and for what users see in their Profile. USD per 1,000,000 tokens.</p>
+          <div id="price-table"></div>
+          <div class="dev-toolbar">
+            <button class="btn btn-ghost btn-sm" id="price-add">+ Add model</button>
+            <button class="btn btn-gold btn-sm" id="price-save">Save rates</button>
+            <button class="btn btn-ghost btn-sm" id="price-reset" title="Revert to the rates shipped in config.js">${Icon.svg('repeat')} Defaults</button>
+            <span class="dev-status" id="price-status"></span>
+          </div>
+          </details>
         </div>
       </section>`;
     ctx.FX.viewIn(view);
@@ -2740,7 +2731,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.saveModelPricing(priceDraft);
         if (typeof Cache !== 'undefined') Cache.bust('model-pricing');
-        status.innerHTML = '<span class="good">✓ Rates saved — invoices and user Profiles use them immediately.</span>';
+        status.innerHTML = '<span class="good">Rates saved — invoices and user Profiles use them immediately.</span>';
       } catch (err) { status.innerHTML = `<span class="bad">${ctx.esc(err.message || err)}</span>`; }
       e.target.disabled = false;
     });
@@ -2756,7 +2747,7 @@ const DevConsole = (() => {
         <td><input class="bp-in price-label" value="${ctx.esc(priceDraft[id].label || id)}"></td>
         <td class="num"><input type="number" step="0.01" min="0" class="bp-in price-in" value="${Number(priceDraft[id].in) || 0}"></td>
         <td class="num"><input type="number" step="0.01" min="0" class="bp-in price-out" value="${Number(priceDraft[id].out) || 0}"></td>
-        <td><button class="bp-x" data-price-del title="Remove">✕</button></td>
+        <td><button class="bp-x" data-price-del title="Remove">${Icon.svg('cross')}</button></td>
       </tr>`).join('')}</tbody></table></div>`;
     // delegated ONCE on the persistent host — repaints must not stack handlers
     if (host.dataset.wired !== '1') {
@@ -2864,7 +2855,7 @@ const DevConsole = (() => {
         all[fid] = rec;
         await ctx.Backend.saveAiFeatures(all);
         if (typeof Cache !== 'undefined') Cache.bust('ai-features');
-        msg.textContent = `✓ ${def.name.replace(/^\S+\s/, '')} saved.`; msg.className = 'dev-row-msg good';
+        msg.textContent = `${def.name} saved.`; msg.className = 'dev-row-msg good';
       } catch (e) { msg.textContent = 'Could not save: ' + (e.message || e); msg.className = 'dev-row-msg bad'; }
     }));
   }
@@ -2934,7 +2925,7 @@ const DevConsole = (() => {
         btn.disabled = !todo.length;
         btn.onclick = async () => {
           btn.disabled = true; stopReq = false;
-          stopBtn.hidden = false; stopBtn.disabled = false; stopBtn.textContent = '⏸ Stop';
+          stopBtn.hidden = false; stopBtn.disabled = false; stopBtn.textContent = 'Stop';
           // the model the panel has configured — anything else serving is an alarm
           let selModel = 'gemini-3.1-flash-lite';
           try {
@@ -2949,7 +2940,7 @@ const DevConsole = (() => {
           const meter = () => {
             const ok = !served || served.startsWith(selModel);
             return `<strong>${fmtTok(tokIn + tokOut)}</strong> tokens · <strong class="dev-cost">${Billing.usd(costUsd, costUsd < 1 ? 3 : 2)}</strong>` +
-              (served ? ` · <span class="${ok ? 'muted' : 'bad'}">${ok ? '' : '⚠ served by '}${ctx.esc(served)}</span>` : '');
+              (served ? ` · <span class="${ok ? 'muted' : 'bad'}">${ok ? '' : 'served by '}${ctx.esc(served)}</span>` : '');
           };
           try {
             for (let i = 0; i < todo.length; i += 10) {
@@ -2976,10 +2967,10 @@ const DevConsole = (() => {
             }
             if (typeof Cache !== 'undefined') Cache.bust('sim-qtags');
             progress.innerHTML = (stopReq
-              ? `<span class="muted">⏸ Stopped — ${done} tagged this run, progress saved. Click “Tag remaining questions” to resume.</span>`
+              ? `<span class="muted">Stopped — ${done} tagged this run, progress saved. Click “Tag remaining questions” to resume.</span>`
               : failedBatches
-                ? `<span class="good">✓ ${done} questions tagged.</span> <span class="bad">${failedBatches} batch${failedBatches > 1 ? 'es' : ''} failed${lastErr ? ` (last error: ${ctx.esc(lastErr)})` : ''} — click again to tag the remainder.</span>`
-                : `<span class="good">✓ ${done} questions tagged — mock selection is now tag-precise.</span>`) + ` · ${meter()}`;
+                ? `<span class="good">${done} questions tagged.</span> <span class="bad">${failedBatches} batch${failedBatches > 1 ? 'es' : ''} failed${lastErr ? ` (last error: ${ctx.esc(lastErr)})` : ''} — click again to tag the remainder.</span>`
+                : `<span class="good">${done} questions tagged — mock selection is now tag-precise.</span>`) + ` · ${meter()}`;
             if (!failedBatches && !stopReq) status.textContent = 'Bank fully tagged.';
             btn.disabled = !failedBatches && !stopReq && true;
             if (stopReq || failedBatches) btn.disabled = false;
@@ -3030,7 +3021,7 @@ const DevConsole = (() => {
         .map(({ k, a }) => `${k} · avg dwell ${a.dwellN ? Math.round(a.dwell / a.dwellN) : '?'}s · ${a.changes} answer changes · ${a.strikes} strikes${a.asks.length ? ' · tutor asked: "' + a.asks.join('" | "') + '"' : ''}`);
       status.textContent = 'Analysing with AI…';
       const data = await aiCall('insights', { data: lines.join('\n') });
-      status.innerHTML = `<span class="good">✓ Analysis of ${events.length} events (${data.model || ''})</span>`;
+      status.innerHTML = `<span class="good">Analysis of ${events.length} events (${data.model || ''})</span>`;
       out.innerHTML = `<div class="ai-body qr-audit">${md(data.text)}</div>`;
     } catch (e) { status.innerHTML = `<span class="bad">${ctx.esc(e.message || e)}</span>`; out.innerHTML = ''; }
   }
@@ -3061,17 +3052,7 @@ const DevConsole = (() => {
   async function renderEssaysSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · ESSAY IMPORTER</p>
-          <h1 class="page-title">Essay mock papers</h1>
-          <p class="muted">Structured-essay papers (SAQ/SEQ) in <code>ogr-essay-paper-v1</code> JSON. Source folder:
-            <code>${esc(ctx.cfg.drive.essayFolderId || '(set drive.essayFolderId)')}</code>. Published papers appear in
-            <strong>Library → Essay</strong>. A paper carrying <code>"paperType": "official_past_paper"</code> (or a
-            <code>year</code> with no <code>paperNumber</code>) is treated as a <strong>real PGIM past paper</strong>: it
-            goes into its own list and is marked in its own colour everywhere it appears.</p>
-        </header>
+      ${frame('essays', 'Import structured essay papers for the Essay section of the Library. A real past paper is listed apart from the mocks.', `Drive folder <code>${esc(ctx.cfg.drive.essayFolderId || '(set drive.essayFolderId)')}</code> · file shape <code>ogr-essay-paper-v1</code> · a paper marked <code>"paperType": "official_past_paper"</code>, or with a <code>year</code> and no <code>paperNumber</code>, is a real PGIM past paper`)}
         <div class="dev-toolbar" data-animate>
           <button class="btn btn-gold" id="es-scan">Scan Drive for essay papers</button>
           ${/* The essay importer never had either picker. A final MBBS
@@ -3088,14 +3069,14 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Published essay papers (<span id="es-pub-count">…</span>)</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Published essay papers (<span id="es-pub-count">…</span>)</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="es-published"></div>
           </details>
         </div>
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Paste a paper manually</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Paste a paper manually</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <textarea id="es-paste" class="dev-textarea" placeholder='{ "paperNumber": 1, "paperLabel": "Mock Paper 1", "sections": [ … ] }'></textarea>
             <button class="btn btn-primary" id="es-paste-btn" style="margin-top:12px">Validate &amp; publish</button>
             <div id="es-paste-result"></div>
@@ -3121,8 +3102,8 @@ const DevConsole = (() => {
         <td>${p.paperNumber || ''}</td><td>${ctx.esc(p.paperLabel || '')}</td>
         <td class="muted">${tagCell(p, courses)}</td>
         <td class="muted">${(p.sections || []).reduce((n, s) => n + (s.questions || []).length, 0)}</td>
-        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(p.id)}" data-mv-table="essay_papers" data-mv-refresh="essays">move</button> ` : ''
-        }<button class="link-btn" data-unpub-essay="${ctx.esc(p.id)}">unpublish</button></td></tr>`).join('')}</tbody>
+        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(p.id)}" data-mv-table="essay_papers" data-mv-refresh="essays">Move</button> ` : ''
+        }<button class="link-btn qr-danger" data-unpub-essay="${ctx.esc(p.id)}">Unpublish</button></td></tr>`).join('')}</tbody>
     </table></div>` : `<p class="muted">No essay papers published yet.</p>`;
     host.querySelectorAll('[data-unpub-essay]').forEach(b => b.addEventListener('click', async () => {
       if (confirm('Unpublish this essay paper?')) { await ctx.Backend.unpublishEssayPaper(b.dataset.unpubEssay); if (typeof Essay !== 'undefined') Essay.bustPapers(); await refreshEssayPublished(view); }
@@ -3160,7 +3141,7 @@ const DevConsole = (() => {
     list.innerHTML = staged.map((d, i) => `
       <div class="dev-row card" data-ei="${i}">
         <div class="dev-row-head">
-          <div><p class="dev-file">${isPgimPaper(d) ? '★' : '📝'} ${ctx.esc(d.paperLabel || ('Paper ' + d.paperNumber))}
+          <div><p class="dev-file">${ctx.esc(d.paperLabel || ('Paper ' + d.paperNumber))}
             <span class="dev-kind ${isPgimPaper(d) ? 'is-pgim' : ''}">${isPgimPaper(d) ? 'PGIM PAST PAPER' : 'MOCK'}</span></p>
             <p class="muted tiny">${(d.sections || []).reduce((n, s) => n + (s.questions || []).length, 0)} questions · ${d.durationHours || 3} h${
               isPgimPaper(d) && d.year ? ' · ' + ctx.esc(String(d.sittingMonth || '')) + ' ' + d.year : ''}</p></div>
@@ -3172,7 +3153,7 @@ const DevConsole = (() => {
       e.target.disabled = true; msg.textContent = 'Publishing…'; msg.className = 'dev-row-msg muted';
       stampCourse(d, '#es-import-track', '#es-import-subject');
       try { await ctx.Backend.publishEssayPaper(d); if (typeof Essay !== 'undefined') Essay.bustPapers();
-        msg.textContent = '✓ Published to Library → Essay.'; msg.className = 'dev-row-msg good';
+        msg.textContent = 'Published to Library, Essay.'; msg.className = 'dev-row-msg good';
         await refreshEssayPublished(document.getElementById('view'));
       } catch (err) { msg.textContent = err.message || String(err); msg.className = 'dev-row-msg bad'; e.target.disabled = false; }
     }));
@@ -3185,7 +3166,7 @@ const DevConsole = (() => {
     d.id = essayId(d);
     stampCourse(d, '#es-import-track', '#es-import-subject');
     try { await ctx.Backend.publishEssayPaper(d); if (typeof Essay !== 'undefined') Essay.bustPapers();
-      out.innerHTML = `<p class="good">✓ Published “${ctx.esc(d.paperLabel || d.id)}”.</p>`; await refreshEssayPublished(document.getElementById('view'));
+      out.innerHTML = `<p class="good">Published “${ctx.esc(d.paperLabel || d.id)}”.</p>`; await refreshEssayPublished(document.getElementById('view'));
     } catch (e) { out.innerHTML = `<p class="bad">${ctx.esc(e.message || e)}</p>`; }
   }
 
@@ -3278,97 +3259,7 @@ const DevConsole = (() => {
   async function renderOsceSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · OSCE IMPORTER</p>
-          <h1 class="page-title">OSCE stations</h1>
-          <p class="muted">Spoken stations in <code>ogr-osce-v1</code> JSON — a scenario, questions, marks and the
-            marking points behind each. Published stations appear in the <strong>OSCE</strong> tab and in the exam
-            simulator. Source folder: <code>${esc(ctx.cfg.drive.osceFolderId || '(set drive.osceFolderId)')}</code>.</p>
-        </header>
-        <div class="card" data-animate>
-          <h3 class="card-title">🗂 Collections</h3>
-          <p class="muted">The bins a station can be filed into. They appear as filters at the top of the station bank,
-            in the editor, and when a station is imported. Renaming one keeps everything filed in it; removing one
-            leaves its stations unfiled rather than deleting them.</p>
-          <div id="os-colls"></div>
-          <div class="dev-inline" style="margin-top:12px">
-            <label class="wl-f"><span>Add a collection</span>
-              <input type="text" id="os-coll-new" placeholder="e.g. Kandy OSCE" maxlength="40"></label>
-            <button class="btn btn-ghost" id="os-coll-add" style="align-self:end">＋ Add</button>
-          </div>
-          <span class="dev-status" id="os-coll-msg"></span>
-
-          <details class="dev-collapse" style="margin-top:16px">
-            <summary><span class="card-title">Move stations in bulk</span><span class="dc-caret">▸</span></summary>
-            <p class="muted">Use this once to file the stations that were published before collections existed — pick
-              <em>Unfiled</em> as the source and <em>Common bank</em> as the destination.</p>
-            <div class="dev-inline">
-              <label class="wl-f"><span>Move from</span><select class="sel" id="os-move-from"></select></label>
-              <label class="wl-f"><span>Into</span><select class="sel" id="os-move-to"></select></label>
-              <button class="btn btn-gold" id="os-move-go" style="align-self:end">Move them</button>
-            </div>
-            <span class="dev-status" id="os-move-msg"></span>
-          </details>
-        </div>
-
-        <div class="card" data-animate>
-          <h3 class="card-title">📄 Station-writing instructions</h3>
-          <p class="muted">The markdown everyone downloads from the <strong>Created OSCE</strong> bank and hands to
-            Claude along with their PDF or past paper. Changing it here changes what they get — there is one copy,
-            not eight forwarded ones drifting apart. Saving stamps the date, which is shown beside the download
-            button so somebody who took a copy last month can see that it moved.</p>
-          <textarea id="os-guide" class="dev-json" rows="18" spellcheck="false"
-            placeholder="Loading the instructions…"></textarea>
-          <div class="dev-inline" style="margin-top:10px">
-            <button class="btn btn-gold" id="os-guide-save">💾 Publish these instructions</button>
-            <button class="btn btn-ghost" id="os-guide-reset" title="Back to the copy shipped in docs/osce-json-guide.md">↺ Shipped version</button>
-            <button class="btn btn-ghost" id="os-guide-dl">⬇ Download</button>
-            <span class="dev-status" id="os-guide-msg"></span>
-          </div>
-        </div>
-
-        <div class="card" data-animate>
-          <h3 class="card-title">🗺 Exam blueprint</h3>
-          <p class="muted">The thirteen modules the OSCE samples from, and the topics beneath each. The exam is nine
-            stations, so there are deliberately more topics here than can appear on any one day — this is a sampling
-            frame, not a checklist. The simulator builds a circuit that spans as many modules as it can, and the
-            coverage map in the OSCE tab is drawn from this.</p>
-          <div id="os-bp"></div>
-          <div class="dev-inline" style="margin-top:12px">
-            <label class="wl-f"><span>Add a module</span>
-              <input type="text" id="os-bp-newmod" placeholder="e.g. Neonatology" maxlength="60"></label>
-            <button class="btn btn-ghost" id="os-bp-addmod" style="align-self:end">＋ Add module</button>
-            <button class="btn btn-gold" id="os-bp-save" style="align-self:end">💾 Save blueprint</button>
-            <button class="btn btn-ghost" id="os-bp-reset" style="align-self:end" title="Back to the shipped blueprint">↺ Defaults</button>
-          </div>
-          <span class="dev-status" id="os-bp-msg"></span>
-        </div>
-
-        <div class="card" data-animate>
-          <h3 class="card-title">🏷 Tag the stations</h3>
-          <p class="muted">Every station needs a module and a topic before the simulator can balance a circuit around
-            it. The rules run first — they read the station's title, scenario and prompts against the synonyms in the
-            blueprint above, and a rule you can read is a rule you can correct. Only what the rules could not place
-            confidently is sent to a model, and nothing overwrites a tag you set by hand.</p>
-          <label class="dev-up-flag" style="margin:10px 0">
-            <label class="dev-flag"><input type="checkbox" id="os-tag-new" checked><span></span></label>
-            <span><strong>Only stations that have no tag yet</strong>
-              <span class="tiny muted">— on by default. Importing ten new stations should cost ten decisions, not
-              two hundred: with this ticked, everything already tagged is left completely alone and is not even
-              read. Untick it only after changing the blueprint itself, when the whole bank genuinely does need
-              re-matching.</span></span>
-          </label>
-          <div class="dev-inline">
-            <button class="btn btn-gold" id="os-tag-run">Match with rules</button>
-            <button class="btn btn-ghost" id="os-tag-ai" disabled>Ask AI about the leftovers</button>
-            <button class="btn btn-primary" id="os-tag-save" disabled>Save the tags</button>
-            <span class="dev-status" id="os-tag-msg"></span>
-          </div>
-          <div id="os-tag-out"></div>
-        </div>
-
+      ${frame('osce', 'Import spoken stations with their marking schemes. Published ones appear in the OSCE tab and in the exam simulator.', `Drive folder <code>${esc(ctx.cfg.drive.osceFolderId || '(set drive.osceFolderId)')}</code> · file shape <code>ogr-osce-v1</code>`)}
         <div class="dev-toolbar" data-animate>
           <button class="btn btn-gold" id="os-scan">Scan Drive for OSCE stations</button>
           <label class="wl-f" style="max-width:220px"><span>Import into</span>
@@ -3388,16 +3279,107 @@ const DevConsole = (() => {
         <div id="os-editor"></div>
         <div class="card" data-animate>
           <details class="dev-collapse" open>
-            <summary><span class="card-title">Published stations (<span id="os-pub-count">…</span>) — click <em>edit</em> to change a scheme</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Published stations (<span id="os-pub-count">…</span>) — click <em>edit</em> to change a scheme</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="os-published"></div>
           </details>
         </div>
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Paste a station manually</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Paste a station manually</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <textarea id="os-paste" class="dev-textarea" placeholder='{ "topic": "HELLP Syndrome", "scenario": "…", "questions": [ … ] }'></textarea>
             <button class="btn btn-primary" id="os-paste-btn" style="margin-top:12px">Validate &amp; publish</button>
             <div id="os-paste-result"></div>
+          </details>
+        </div>
+
+        <h2 class="dh-h dc-setup">Setting up the bank <span>Collections, instructions, blueprint and tags</span></h2>
+        <div class="card" data-animate>
+          <details class="dev-collapse" id="os-set-coll">
+            <summary><span class="card-title">Collections</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+          <p class="muted">The bins a station can be filed into. They appear as filters at the top of the station bank,
+            in the editor, and when a station is imported. Renaming one keeps everything filed in it; removing one
+            leaves its stations unfiled rather than deleting them.</p>
+          <div id="os-colls"></div>
+          <div class="dev-inline" style="margin-top:12px">
+            <label class="wl-f"><span>Add a collection</span>
+              <input type="text" id="os-coll-new" placeholder="e.g. Kandy OSCE" maxlength="40"></label>
+            <button class="btn btn-ghost" id="os-coll-add" style="align-self:end">${Icon.svg('plus')} Add</button>
+          </div>
+          <span class="dev-status" id="os-coll-msg"></span>
+
+          <details class="dev-collapse" style="margin-top:16px">
+            <summary><span class="card-title">Move stations in bulk</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+            <p class="muted">Use this once to file the stations that were published before collections existed — pick
+              <em>Unfiled</em> as the source and <em>Common bank</em> as the destination.</p>
+            <div class="dev-inline">
+              <label class="wl-f"><span>Move from</span><select class="sel" id="os-move-from"></select></label>
+              <label class="wl-f"><span>Into</span><select class="sel" id="os-move-to"></select></label>
+              <button class="btn btn-gold" id="os-move-go" style="align-self:end">Move them</button>
+            </div>
+            <span class="dev-status" id="os-move-msg"></span>
+          </details>
+          </details>
+        </div>
+
+        <div class="card" data-animate>
+          <details class="dev-collapse" id="os-set-guide">
+            <summary><span class="card-title">Station-writing instructions</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+          <p class="muted">The markdown everyone downloads from the <strong>Created OSCE</strong> bank and hands to
+            Claude along with their PDF or past paper. Changing it here changes what they get — there is one copy,
+            not eight forwarded ones drifting apart. Saving stamps the date, which is shown beside the download
+            button so somebody who took a copy last month can see that it moved.</p>
+          <textarea id="os-guide" class="dev-json" rows="18" spellcheck="false"
+            placeholder="Loading the instructions…"></textarea>
+          <div class="dev-inline" style="margin-top:10px">
+            <button class="btn btn-gold" id="os-guide-save">Publish these instructions</button>
+            <button class="btn btn-ghost" id="os-guide-reset" title="Back to the copy shipped in docs/osce-json-guide.md">${Icon.svg('repeat')} Shipped version</button>
+            <button class="btn btn-ghost" id="os-guide-dl">${Icon.svg('download')} Download</button>
+            <span class="dev-status" id="os-guide-msg"></span>
+          </div>
+          </details>
+        </div>
+
+        <div class="card" data-animate>
+          <details class="dev-collapse" id="os-set-bp">
+            <summary><span class="card-title">Exam blueprint</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+          <p class="muted">The thirteen modules the OSCE samples from, and the topics beneath each. The exam is nine
+            stations, so there are deliberately more topics here than can appear on any one day — this is a sampling
+            frame, not a checklist. The simulator builds a circuit that spans as many modules as it can, and the
+            coverage map in the OSCE tab is drawn from this.</p>
+          <div id="os-bp"></div>
+          <div class="dev-inline" style="margin-top:12px">
+            <label class="wl-f"><span>Add a module</span>
+              <input type="text" id="os-bp-newmod" placeholder="e.g. Neonatology" maxlength="60"></label>
+            <button class="btn btn-ghost" id="os-bp-addmod" style="align-self:end">${Icon.svg('plus')} Add module</button>
+            <button class="btn btn-gold" id="os-bp-save" style="align-self:end">Save blueprint</button>
+            <button class="btn btn-ghost" id="os-bp-reset" style="align-self:end" title="Back to the shipped blueprint">${Icon.svg('repeat')} Defaults</button>
+          </div>
+          <span class="dev-status" id="os-bp-msg"></span>
+          </details>
+        </div>
+
+        <div class="card" data-animate>
+          <details class="dev-collapse" id="os-set-tag">
+            <summary><span class="card-title">Tag the stations</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
+          <p class="muted">Every station needs a module and a topic before the simulator can balance a circuit around
+            it. The rules run first — they read the station's title, scenario and prompts against the synonyms in the
+            blueprint above, and a rule you can read is a rule you can correct. Only what the rules could not place
+            confidently is sent to a model, and nothing overwrites a tag you set by hand.</p>
+          <label class="dev-up-flag" style="margin:10px 0">
+            <label class="dev-flag"><input type="checkbox" id="os-tag-new" checked><span></span></label>
+            <span><strong>Only stations that have no tag yet</strong>
+              <span class="tiny muted">— on by default. Importing ten new stations should cost ten decisions, not
+              two hundred: with this ticked, everything already tagged is left completely alone and is not even
+              read. Untick it only after changing the blueprint itself, when the whole bank genuinely does need
+              re-matching.</span></span>
+          </label>
+          <div class="dev-inline">
+            <button class="btn btn-gold" id="os-tag-run">Match with rules</button>
+            <button class="btn btn-ghost" id="os-tag-ai" disabled>Ask AI about the leftovers</button>
+            <button class="btn btn-primary" id="os-tag-save" disabled>Save the tags</button>
+            <span class="dev-status" id="os-tag-msg"></span>
+          </div>
+          <div id="os-tag-out"></div>
           </details>
         </div>
       </section>`;
@@ -3406,7 +3388,7 @@ const DevConsole = (() => {
     await wireOsceCollections(view);
     await wireGuide(view);
     await wireBlueprint(view);
-    wireTagger(view);
+    wireOsceTagger(view);
     await fillCoursePicker(view, '#os-track-wrap', '#os-import-track');
     await fillSubjectPicker(view, '#os-subject-wrap', '#os-import-subject', '#os-import-track');
     await refreshOscePublished(view);
@@ -3530,7 +3512,7 @@ const DevConsole = (() => {
       e.target.disabled = true; say('Publishing…', 'muted');
       try {
         const g = await Created.saveGuide(ta.value, ctx.cfg.developer?.email || '');
-        say('✓ Published — this is what the Created OSCE bank now hands out (' +
+        say('Published — this is what the Created OSCE bank now hands out (' +
           new Date(g.updated_at).toLocaleString() + ').', 'good');
       } catch (err) { say(err.message || String(err), 'bad'); }
       finally { e.target.disabled = false; }
@@ -3569,7 +3551,7 @@ const DevConsole = (() => {
         <details class="dev-collapse os-bp-mod" data-mi="${mi}">
           <summary>
             <span class="card-title">${esc(m.name)} <span class="tiny muted">${(m.topics || []).length} topics</span></span>
-            <span class="dc-caret">▸</span>
+            <span class="dc-caret">${Icon.svg('chevron')}</span>
           </summary>
           <div class="dev-inline" style="margin:8px 0 12px">
             <label class="wl-f"><span>Module name</span>
@@ -3582,13 +3564,13 @@ const DevConsole = (() => {
                 <td><input type="text" data-bp="topname" value="${esc(t.name)}" maxlength="90"></td>
                 <td><input type="text" data-bp="topsyn" value="${esc((t.syn || []).join(', '))}"
                       placeholder="other words a station might use, comma separated"></td>
-                <td><button class="btn btn-ghost btn-sm" data-bp="deltop">✕</button></td>
+                <td><button class="btn btn-ghost btn-sm" data-bp="deltop" aria-label="Remove">${Icon.svg('cross')}</button></td>
               </tr>`).join('')}
           </tbody></table>
           <div class="dev-inline" style="margin-top:10px">
             <label class="wl-f"><span>Add a topic</span>
               <input type="text" data-bp="newtop" placeholder="e.g. Cord prolapse" maxlength="90"></label>
-            <button class="btn btn-ghost btn-sm" data-bp="addtop" style="align-self:end">＋ Add topic</button>
+            <button class="btn btn-ghost btn-sm" data-bp="addtop" style="align-self:end">${Icon.svg('plus')} Add topic</button>
           </div>
         </details>`).join('');
     };
@@ -3650,7 +3632,7 @@ const DevConsole = (() => {
         await OsceBlueprint.save(clean);
         bpDraft = JSON.parse(JSON.stringify(clean));
         if (typeof Cache !== 'undefined') Cache.bust('osce-stations');
-        msg.innerHTML = `<span class="good">✓ Saved — ${clean.length} modules, ${
+        msg.innerHTML = `<span class="good">Saved — ${clean.length} modules, ${
           clean.reduce((n, m) => n + m.topics.length, 0)} topics.</span>`;
       } catch (err) { msg.innerHTML = `<span class="bad">${esc(err.message || err)}</span>`; }
       e.target.disabled = false;
@@ -3668,7 +3650,7 @@ const DevConsole = (() => {
 
   let tagRows = [];
 
-  function wireTagger(view) {
+  function wireOsceTagger(view) {
     const { esc } = ctx;
     const out = view.querySelector('#os-tag-out');
     const msg = view.querySelector('#os-tag-msg');
@@ -3690,7 +3672,7 @@ const DevConsole = (() => {
         const rows = pile(k);
         if (!rows.length) return '';
         return `<details class="dev-collapse" ${k === 'unsure' || k === 'none' ? 'open' : ''} style="margin-top:12px">
-          <summary><span class="card-title">${title} (${rows.length})</span><span class="dc-caret">▸</span></summary>
+          <summary><span class="card-title">${title} (${rows.length})</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
           <p class="muted tiny">${note}</p>
           <table class="st-fx-pdf os-tag-table"><tbody>
             ${rows.map(r => `<tr data-tid="${esc(r.id)}">
@@ -3800,7 +3782,7 @@ const DevConsole = (() => {
           }
           done += batch.length;
         }
-        msg.innerHTML = `<span class="good">✓ The model placed ${tagRows.filter(r => r.by === 'ai').length} of ${todo.length}. Check them, then save.</span>`;
+        msg.innerHTML = `<span class="good">The model placed ${tagRows.filter(r => r.by === 'ai').length} of ${todo.length}. Check them, then save.</span>`;
         paint();
       } catch (err) { msg.innerHTML = `<span class="bad">${esc(err.message || err)}</span>`; }
       e.target.disabled = false;
@@ -3817,7 +3799,7 @@ const DevConsole = (() => {
         const n = await ctx.Backend.tagOsceStations(map);
         if (typeof Cache !== 'undefined') Cache.bust('osce-stations');
         if (typeof OSCE !== 'undefined') OSCE.bustStations?.();
-        msg.innerHTML = `<span class="good">✓ ${n} stations tagged.</span>`;
+        msg.innerHTML = `<span class="good">${n} stations tagged.</span>`;
         tagRows.forEach(r => { if (map[r.id]) r.changed = false; });
       } catch (err) { msg.innerHTML = `<span class="bad">${esc(err.message || err)}</span>`; }
       e.target.disabled = false;
@@ -3847,9 +3829,9 @@ const DevConsole = (() => {
             </select>
           </label>
           <span class="muted tiny">${counts[c.id] || 0} station${(counts[c.id] || 0) === 1 ? '' : 's'} · <code>${esc(c.id)}</code></span>
-          <button class="link-btn" data-cmove="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
-          <button class="link-btn" data-cmove="${i}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
-          <button class="link-btn qr-danger" data-cdel="${i}">✕</button>
+          <button class="link-btn" data-cmove="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">${Icon.svg('up')}</button>
+          <button class="link-btn" data-cmove="${i}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move down">${Icon.svg('down')}</button>
+          <button class="link-btn qr-danger" data-cdel="${i}" aria-label="Remove">${Icon.svg('cross')}</button>
         </div>`).join('')}</div>
         <p class="muted tiny">A circuit draws from the highest priority band that still has a station for the module it
           needs, then drops a band at a time. It never leaves a module out just because its best bank is empty.</p>
@@ -3871,13 +3853,13 @@ const DevConsole = (() => {
 
       host.querySelectorAll('.os-coll-name').forEach(el => el.addEventListener('change', async () => {
         const l = await osceCollections(); l[Number(el.dataset.ci)].label = el.value.trim() || l[Number(el.dataset.ci)].id;
-        await saveOsceCollections(l); msg.innerHTML = '<span class="good">✓ Saved.</span>'; paint();
+        await saveOsceCollections(l); msg.innerHTML = '<span class="good">Saved.</span>'; paint();
       }));
       host.querySelectorAll('[data-cprio]').forEach(el => el.addEventListener('change', async () => {
         const l = await osceCollections();
         l[Number(el.dataset.cprio)].priority = Number(el.value);
         await saveOsceCollections(l);
-        msg.innerHTML = '<span class="good">✓ Priority saved — it applies to the next circuit built.</span>';
+        msg.innerHTML = '<span class="good">Priority saved — it applies to the next circuit built.</span>';
         if (typeof OSCE !== 'undefined') OSCE.bustCollections?.();
       }));
       host.querySelectorAll('[data-cmove]').forEach(b => b.addEventListener('click', async () => {
@@ -3892,7 +3874,7 @@ const DevConsole = (() => {
         const n = counts[c.id] || 0;
         if (!confirm(`Remove the "${c.label}" collection?` + (n ? `\n\nIts ${n} station${n === 1 ? '' : 's'} stay in the bank — they simply become unfiled.` : ''))) return;
         l.splice(Number(b.dataset.cdel), 1);
-        await saveOsceCollections(l); msg.innerHTML = '<span class="good">✓ Removed.</span>'; paint();
+        await saveOsceCollections(l); msg.innerHTML = '<span class="good">Removed.</span>'; paint();
       }));
     };
     await paint();
@@ -3908,7 +3890,7 @@ const DevConsole = (() => {
       l.push({ id, label });
       await saveOsceCollections(l);
       input.value = '';
-      msg.innerHTML = `<span class="good">✓ Added “${ctx.esc(label)}”.</span>`;
+      msg.innerHTML = `<span class="good">Added “${ctx.esc(label)}”.</span>`;
       await paint();
     });
 
@@ -3927,7 +3909,7 @@ const DevConsole = (() => {
       try {
         const moved = await ctx.Backend.moveOsceStations(ids, to);
         if (typeof OSCE !== 'undefined') OSCE.bustStations();
-        mm.innerHTML = `<span class="good">✓ ${moved || n} station${(moved || n) === 1 ? '' : 's'} now in “${ctx.esc(toName)}”.</span>`;
+        mm.innerHTML = `<span class="good">${moved || n} station${(moved || n) === 1 ? '' : 's'} now in “${ctx.esc(toName)}”.</span>`;
         await wireOsceCollections(view);
       } catch (err) { mm.innerHTML = `<span class="bad">${ctx.esc(err.message || err)}</span>`; }
       e.target.disabled = false;
@@ -3999,7 +3981,7 @@ const DevConsole = (() => {
     const courses = await moveCourses();
     const cname = id => id ? (colls.find(c => c.id === id)?.label || id) : '—';
     host.innerHTML = list.length ? `<div class="os-topics-bar">
-        <button class="btn btn-ghost btn-sm" id="os-topics-csv">⬇ Topic list for the second edition</button>
+        <button class="btn btn-ghost btn-sm" id="os-topics-csv">${Icon.svg('download')} Topic list for the second edition</button>
         <span class="tiny muted">Topic names only — the input for <code>docs/OSCE-HANDOVER.md</code>.
           No scenario, question or marking point leaves AUREUM in it.</span>
       </div><div class="table-scroll"><table class="table">
@@ -4009,10 +3991,10 @@ const DevConsole = (() => {
         <td class="muted">${ctx.esc(cname(v.collection || ''))}</td>
         <td class="muted">${v.q_count != null ? v.q_count : (v.questions || []).length}</td>
         <td class="muted">${edCell(v)}</td>
-        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(v.id)}" data-mv-table="osce_stations" data-mv-refresh="osce">move</button> ` : ''
-        }<button class="link-btn" data-edit-osce="${ctx.esc(v.id)}">edit</button>
-            <button class="link-btn" data-arch="${ctx.esc(v.id)}" data-arch-table="osce_stations" data-arch-to="${Course.isArchived(v) ? '0' : '1'}">${Course.isArchived(v) ? 'restore' : 'archive'}</button>
-            <button class="link-btn qr-danger" data-unpub-osce="${ctx.esc(v.id)}">unpublish</button></td></tr>`).join('')}</tbody>
+        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(v.id)}" data-mv-table="osce_stations" data-mv-refresh="osce">Move</button> ` : ''
+        }<button class="link-btn" data-edit-osce="${ctx.esc(v.id)}">Edit</button>
+            <button class="link-btn" data-arch="${ctx.esc(v.id)}" data-arch-table="osce_stations" data-arch-to="${Course.isArchived(v) ? '0' : '1'}">${Course.isArchived(v) ? 'Restore' : 'Archive'}</button>
+            <button class="link-btn qr-danger" data-unpub-osce="${ctx.esc(v.id)}">Unpublish</button></td></tr>`).join('')}</tbody>
     </table></div>` : `<p class="muted">No OSCE stations published yet.</p>`;
     host.querySelector('#os-topics-csv')?.addEventListener('click', () =>
       downloadOsceTopics(list, cname, courses));
@@ -4076,7 +4058,7 @@ const DevConsole = (() => {
     list.innerHTML = staged.map((d, i) => `
       <div class="dev-row card">
         <div class="dev-row-head">
-          <div><p class="dev-file">🎙 ${ctx.esc(d.topic)}</p>
+          <div><p class="dev-file">${ctx.esc(d.topic)}</p>
             <p class="muted tiny">${d.questions.length} questions · ${d.total_marks || ''} marks · ${d.station_time_min || 15} min</p></div>
           <button class="btn btn-gold btn-sm" data-os-approve="${i}">Publish</button>
         </div><p class="dev-row-msg" data-os-msg="${i}"></p>
@@ -4095,7 +4077,7 @@ const DevConsole = (() => {
         await osceIdentity(d);
         await ctx.Backend.publishOsceStation(d);
         if (typeof OSCE !== 'undefined') { OSCE.bustStations(); OSCE.bustCollections?.(); }
-        msg.textContent = '✓ Published to the OSCE tab.'; msg.className = 'dev-row-msg good';
+        msg.textContent = 'Published to the OSCE tab.'; msg.className = 'dev-row-msg good';
         await refreshOscePublished(document.getElementById('view'));
       } catch (err) { msg.textContent = err.message || String(err); msg.className = 'dev-row-msg bad'; e.target.disabled = false; }
     }));
@@ -4111,7 +4093,7 @@ const DevConsole = (() => {
        station, so AUREUM derives it. */
     delete d.id;
     try { await osceIdentity(d); await ctx.Backend.publishOsceStation(d); if (typeof OSCE !== 'undefined') OSCE.bustStations();
-      out.innerHTML = `<p class="good">✓ Published “${ctx.esc(d.topic)}”.</p>`;
+      out.innerHTML = `<p class="good">Published “${ctx.esc(d.topic)}”.</p>`;
       await refreshOscePublished(document.getElementById('view'));
     } catch (e) { out.innerHTML = `<p class="bad">${ctx.esc(e.message || e)}</p>`; }
   }
@@ -4196,9 +4178,9 @@ const DevConsole = (() => {
                   <input type="number" data-qf="marks" data-qi="${qi}" value="${q.marks || 0}" min="0" step="0.5"></label>
                 <span class="oe-q-pts">${(q.marking_points || []).length} point${(q.marking_points || []).length === 1 ? '' : 's'}</span>
                 <span class="oe-q-acts">
-                  <button class="link-btn" data-qmove="${qi}" data-dir="-1" ${qi === 0 ? 'disabled' : ''} title="Move up">↑</button>
-                  <button class="link-btn" data-qmove="${qi}" data-dir="1" ${qi === (edit.questions.length - 1) ? 'disabled' : ''} title="Move down">↓</button>
-                  <button class="link-btn qr-danger" data-qdel="${qi}" title="Delete this question">✕</button>
+                  <button class="link-btn" data-qmove="${qi}" data-dir="-1" ${qi === 0 ? 'disabled' : ''} title="Move up">${Icon.svg('up')}</button>
+                  <button class="link-btn" data-qmove="${qi}" data-dir="1" ${qi === (edit.questions.length - 1) ? 'disabled' : ''} title="Move down">${Icon.svg('down')}</button>
+                  <button class="link-btn qr-danger" data-qdel="${qi}" title="Delete this question">${Icon.svg('cross')}</button>
                 </span>
               </div>
               <label class="wl-f"><span>What the examiner asks</span>
@@ -4214,14 +4196,14 @@ const DevConsole = (() => {
                       <input type="text" class="oe-img-cap" data-cap="${qi}:${ii}" value="${esc(im.caption || '')}"
                         placeholder="Caption (optional) — e.g. CTG on admission" maxlength="120">
                       <div class="oe-img-acts">
-                        <button class="link-btn" data-immove="${qi}:${ii}" data-dir="-1" ${ii === 0 ? 'disabled' : ''} title="Move left">←</button>
-                        <button class="link-btn" data-immove="${qi}:${ii}" data-dir="1" ${ii === (q.images.length - 1) ? 'disabled' : ''} title="Move right">→</button>
-                        <button class="link-btn qr-danger" data-imdel="${qi}:${ii}" title="Remove this image">✕</button>
+                        <button class="link-btn" data-immove="${qi}:${ii}" data-dir="-1" ${ii === 0 ? 'disabled' : ''} title="Move left">${Icon.svg('back')}</button>
+                        <button class="link-btn" data-immove="${qi}:${ii}" data-dir="1" ${ii === (q.images.length - 1) ? 'disabled' : ''} title="Move right">${Icon.svg('next')}</button>
+                        <button class="link-btn qr-danger" data-imdel="${qi}:${ii}" title="Remove this image">${Icon.svg('cross')}</button>
                       </div>
                     </figure>`).join('')}
                   <label class="oe-img-add">
                     <input type="file" accept="image/*" data-imadd="${qi}" hidden multiple>
-                    <span>＋</span><em>Add an image</em>
+                    ${Icon.svg('plus')}<em>Add an image</em>
                   </label>
                 </div>
                 <p class="dev-row-msg" data-immsg="${qi}"></p>
@@ -4233,20 +4215,20 @@ const DevConsole = (() => {
                   <div class="oe-pt">
                     <span class="oe-pt-n">${pi + 1}</span>
                     <textarea class="oe-pt-t" data-pt="${qi}:${pi}" rows="1">${esc(pt)}</textarea>
-                    <button class="link-btn" data-ptmove="${qi}:${pi}" data-dir="-1" ${pi === 0 ? 'disabled' : ''}>↑</button>
-                    <button class="link-btn" data-ptmove="${qi}:${pi}" data-dir="1" ${pi === (q.marking_points.length - 1) ? 'disabled' : ''}>↓</button>
-                    <button class="link-btn qr-danger" data-ptdel="${qi}:${pi}">✕</button>
+                    <button class="link-btn" data-ptmove="${qi}:${pi}" data-dir="-1" ${pi === 0 ? 'disabled' : ''} aria-label="Move up">${Icon.svg('up')}</button>
+                    <button class="link-btn" data-ptmove="${qi}:${pi}" data-dir="1" ${pi === (q.marking_points.length - 1) ? 'disabled' : ''} aria-label="Move down">${Icon.svg('down')}</button>
+                    <button class="link-btn qr-danger" data-ptdel="${qi}:${pi}" aria-label="Remove">${Icon.svg('cross')}</button>
                   </div>`).join('')}
               </div>
-              <button class="btn btn-ghost btn-sm" data-ptadd="${qi}">＋ Add a marking point</button>
+              <button class="btn btn-ghost btn-sm" data-ptadd="${qi}">${Icon.svg('plus')} Add a marking point</button>
             </div>`).join('')}
         </div>
-        <button class="btn btn-ghost" id="oe-qadd">＋ Add a question</button>
+        <button class="btn btn-ghost" id="oe-qadd">${Icon.svg('plus')} Add a question</button>
 
         <div class="oe-foot">
           <span class="dev-status" id="oe-msg"></span>
           <button class="btn btn-ghost" id="oe-cancel">Cancel</button>
-          <button class="btn btn-ghost" id="oe-json">⇩ Export JSON</button>
+          <button class="btn btn-ghost" id="oe-json">${Icon.svg('download')} Export JSON</button>
           <button class="btn btn-gold" id="oe-save">Save to the database</button>
         </div>
       </div>`;
@@ -4316,7 +4298,7 @@ const DevConsole = (() => {
       const after = host.querySelector(`[data-immsg="${qi}"]`);
       if (after) {
         after.className = 'dev-row-msg ' + (failed ? 'bad' : 'good');
-        after.textContent = failed || (done ? `✓ ${done} image${done === 1 ? '' : 's'} added.` : '');
+        after.textContent = failed || (done ? `${done} image${done === 1 ? '' : 's'} added.` : '');
       }
     }));
     host.querySelectorAll('[data-cap]').forEach(el => el.addEventListener('input', () => {
@@ -4390,7 +4372,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.publishOsceStation(edit);
         if (typeof OSCE !== 'undefined') OSCE.bustStations();
-        msg.innerHTML = '<span class="good">✓ Saved — live in the OSCE tab.</span>';
+        msg.innerHTML = '<span class="good">Saved — live in the OSCE tab.</span>';
         setTimeout(() => { edit = null; host.innerHTML = ''; onSaved?.(); }, 900);
       } catch (err) { msg.innerHTML = `<span class="bad">${ctx.esc(err.message || err)}</span>`; e.target.disabled = false; }
     });
@@ -4482,7 +4464,7 @@ const DevConsole = (() => {
       out.innerHTML = `<p class="bad">${esc(d?.error || 'No answer from the server.')}</p>`;
       return;
     }
-    const row = (k, ok, txt) => `<tr class="${ok ? '' : 'bad'}"><th>${esc(k)}</th><td>${ok ? '✓' : '✗'} ${txt}</td></tr>`;
+    const row = (k, ok, txt) => `<tr class="${ok ? '' : 'bad'}"><th>${esc(k)}</th><td>${ok ? '' : Icon.svg('cross') + ' '}${txt}</td></tr>`;
     /* Groq states what is left of the free tier on every response. Nothing
        here decides which counters matter — whatever it sent is shown, so a
        limit on audio-seconds reads the same as one on requests, and "when
@@ -4528,7 +4510,7 @@ const DevConsole = (() => {
       ${audio}
       ${quotas ? `<div class="groq-quotas">${quotas}</div>` : ''}
       ${(d.models || []).length ? `<details class="dev-collapse" style="margin-top:12px">
-        <summary><span>Everything this account can run (${d.models.length})</span><span class="dc-caret">▸</span></summary>
+        <summary><span>Everything this account can run (${d.models.length})</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
         <div class="dev-inline" style="margin-top:10px">
           <label class="wl-f"><span>Speech model</span>
             <select class="sel" id="groq-tts">${modelOpts(d.kinds?.tts?.length ? d.kinds.tts : d.models, d.saved?.ttsModel || d.chosen?.tts)}</select></label>
@@ -4557,7 +4539,7 @@ const DevConsole = (() => {
         // the voice layer stood itself down when the dead model failed; a
         // working one should not need a page reload to come back
         if (typeof OSCE !== 'undefined') OSCE.resetGroq?.();
-        status.innerHTML = '<span class="good">✓ Saved — used from the next call.</span>';
+        status.innerHTML = '<span class="good">Saved — used from the next call.</span>';
       } catch (err) { status.innerHTML = `<span class="bad">${esc(err.message || err)}</span>`; }
       e.target.disabled = false;
     });
@@ -4583,28 +4565,32 @@ const DevConsole = (() => {
     const ben = Object.assign({ account: '', name: '', bank: '' }, wcfg.beneficiary || {}, cfgw.beneficiary || {});
     const instantOn = (cfgw.instantActivation != null ? cfgw.instantActivation : wcfg.instantActivation) !== false;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · RATES &amp; SETTINGS</p>
-          <h1 class="page-title">Rates &amp; settings</h1>
-          <p class="muted">Everything the prepaid system needs from you: what a dollar costs in rupees, what a top-up
-            typically is, and which payments to credit.</p>
-        </header>
+      ${frame('settings', 'Feature switches, top-ups waiting for you, and what a dollar costs in rupees.')}
 
         ${/* THE SWITCHES, FIRST — because the one thing on this page you
               might need at short notice is turning a feature on for an
               evening, and hunting for it under the exchange rate is not
               a thing to be doing while two people wait. */''}
         <div class="card dev-switches" data-animate>
-          <h3 class="card-title">⏻ Feature switches</h3>
+          <h3 class="card-title">Feature switches</h3>
           <p class="muted">Features that cost something to leave running, and can be turned on only when they are
             wanted. Off means nothing runs — no polling, no subscription, no lookup — not merely a hidden button.</p>
           <div id="st-switches"><p class="muted tiny">Reading the switches…</p></div>
         </div>
 
+        ${/* Second, because somebody else is standing still for it. */''}
         <div class="card" data-animate>
-          <h3 class="card-title">💱 Exchange rate</h3>
+          <div class="es-inbox-head">
+            <h3 class="card-title">Top-up requests</h3>
+            <button class="btn btn-ghost btn-sm" id="st-refresh">${Icon.svg('repeat')} Refresh</button>
+          </div>
+          <p class="muted">Each one is a payment slip a user uploaded. Check the amount and the reference against your
+            bank statement, then approve — the balance is credited the moment you do.</p>
+          <div id="st-tops"><p class="muted">Loading…</p></div>
+        </div>
+
+        <div class="card" data-animate>
+          <h3 class="card-title">Exchange rate</h3>
           <p class="muted">Every AI call is priced by the providers in US dollars. This is the rate used to turn that
             into rupees on a user's balance. Change it whenever the real rate moves — it applies to the whole balance
             calculation immediately, for everyone.</p>
@@ -4626,7 +4612,7 @@ const DevConsole = (() => {
         </div>
 
         <div class="card" data-animate>
-          <h3 class="card-title">🏦 Your account &amp; instant top-ups</h3>
+          <h3 class="card-title">Your account &amp; instant top-ups</h3>
           <p class="muted">This is the account users are told to pay into, and the number a slip has to name before it
             credits itself. Banks print the same account with and without its leading zeros —
             <code>${esc(ben.account || '0087612781')}</code> and <code>${esc(String(ben.account || '0087612781').replace(/^0+/, ''))}</code> —
@@ -4665,8 +4651,8 @@ const DevConsole = (() => {
             <code>iText® Core 8.0.5</code>. Put a distinctive part of that here and any PDF not produced by it stops
             being auto-credited. Leave it empty to skip that check.</p>
           <p class="wl-warn" style="margin-top:12px">The match is made on the server, from the image itself — a browser
-            cannot claim a slip matched when it did not. It needs <code>SUPABASE_SERVICE_KEY</code> set in Cloudflare →
-            Settings → Variables and secrets. Without it every slip simply waits for approval, which is the old
+            cannot claim a slip matched when it did not. It needs <code>SUPABASE_SERVICE_KEY</code> set in Cloudflare, under
+            Settings, Variables and secrets. Without it every slip simply waits for approval, which is the old
             behaviour, so nothing breaks while it is missing.</p>
           <button class="btn btn-gold" id="st-acct-save" style="margin-top:6px">Save the account</button>
           <span class="dev-status" id="st-acct-msg"></span>
@@ -4674,7 +4660,7 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse" id="st-manual-wrap">
-            <summary><span class="card-title">➕ Add credit by hand</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Add credit by hand</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <p class="muted">For a payment you have verified some other way — the slip was unreadable, the user never
               got one, or you took the money in person. It is credited straight away and recorded as a manual entry
               with your note, so the balance always says where it came from.</p>
@@ -4690,15 +4676,6 @@ const DevConsole = (() => {
           </details>
         </div>
 
-        <div class="card" data-animate>
-          <div class="es-inbox-head">
-            <h3 class="card-title">🧾 Top-up requests</h3>
-            <button class="btn btn-ghost btn-sm" id="st-refresh">↻ Refresh</button>
-          </div>
-          <p class="muted">Each one is a payment slip a user uploaded. Check the amount and the reference against your
-            bank statement, then approve — the balance is credited the moment you do.</p>
-          <div id="st-tops"><p class="muted">Loading…</p></div>
-        </div>
       </section>`;
 
     /* ---------------- the feature switches ----------------
@@ -4727,7 +4704,7 @@ const DevConsole = (() => {
             <p class="muted tiny">${esc(m.what || '')}</p>
             <p class="muted tiny"><strong>While it is on:</strong> ${esc(m.cost || '')}</p>
             <p class="muted tiny"><strong>While it is off:</strong> ${esc(m.off || '')}</p>
-            ${k === 'realStation' && on ? `<a class="link tiny" href="#/osce/real">Open the Real station page →</a>` : ''}
+            ${k === 'realStation' && on ? `<a class="link tiny" href="#/osce/real">Open the Real station page</a>` : ''}
           </div>`;
         }).join('');
         host.innerHTML = rows + `<p class="dev-status" id="st-sw-msg"></p>
@@ -4743,7 +4720,7 @@ const DevConsole = (() => {
         try {
           await Features.set(b.dataset.switch, b.checked);
           await paint();
-          if (msg()) msg().innerHTML = `<span class="good">✓ Saved — ${esc(Features.META[b.dataset.switch]?.label || b.dataset.switch)} is now ${Features.on(b.dataset.switch) ? 'ON' : 'OFF'} for everyone.</span>`;
+          if (msg()) msg().innerHTML = `<span class="good">Saved — ${esc(Features.META[b.dataset.switch]?.label || b.dataset.switch)} is now ${Features.on(b.dataset.switch) ? 'ON' : 'OFF'} for everyone.</span>`;
         } catch (err) {
           b.checked = !b.checked; b.disabled = false;
           if (msg()) msg().innerHTML = `<span class="bad">${esc(err.message || err)}</span>`;
@@ -4775,7 +4752,7 @@ const DevConsole = (() => {
       });
       msg.textContent = 'Saving…';
       try { await ctx.Backend.saveWalletConfig(next); if (typeof Wallet !== 'undefined') { Wallet.bustRate(); Wallet.bust(); }
-        msg.innerHTML = '<span class="good">✓ Saved.</span>'; }
+        msg.innerHTML = '<span class="good">Saved.</span>'; }
       catch (e) { msg.innerHTML = `<span class="bad">${ctx.esc(e.message || e)}</span>`; }
     });
     view.querySelector('#st-acct-save').addEventListener('click', async () => {
@@ -4799,7 +4776,7 @@ const DevConsole = (() => {
         await ctx.Backend.saveWalletConfig(next);
         if (typeof Wallet !== 'undefined') { Wallet.bustRate(); Wallet.bust(); }
         Object.assign(cfgw, next);
-        msg.innerHTML = '<span class="good">✓ Saved — users see this account immediately.</span>';
+        msg.innerHTML = '<span class="good">Saved — users see this account immediately.</span>';
       } catch (e) { msg.innerHTML = `<span class="bad">${ctx.esc(e.message || e)}</span>`; }
     });
 
@@ -4845,7 +4822,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.createTopUpFor(userId, { amount_lkr: amount, reference: 'manual', note });
         if (typeof Wallet !== 'undefined') Wallet.bust();
-        msg.innerHTML = `<span class="good">✓ LKR ${amount.toLocaleString('en-LK')} credited to ${ctx.esc(who)}.</span>`;
+        msg.innerHTML = `<span class="good">LKR ${amount.toLocaleString('en-LK')} credited to ${ctx.esc(who)}.</span>`;
         view.querySelector('#st-man-amt').value = '';
         view.querySelector('#st-man-note').value = '';
         await paintTopUps(view);
@@ -4859,7 +4836,7 @@ const DevConsole = (() => {
      not render a PDF in an object tag); anything else at least downloads. */
   function slipView(src, id) {
     const kind = String(src || '').slice(5, 40);
-    const dl = `<a class="btn btn-ghost btn-sm" href="${src}" download="slip-${ctx.esc(String(id))}${/pdf/i.test(kind) ? '.pdf' : /png/i.test(kind) ? '.png' : '.jpg'}" target="_blank" rel="noopener">⬇ Download / open in a new tab</a>`;
+    const dl = `<a class="btn btn-ghost btn-sm" href="${src}" download="slip-${ctx.esc(String(id))}${/pdf/i.test(kind) ? '.pdf' : /png/i.test(kind) ? '.png' : '.jpg'}" target="_blank" rel="noopener">${Icon.svg('download')} Download / open in a new tab</a>`;
     if (/^data:image/.test(src)) return `<img src="${src}" alt="payment slip">${dl}`;
     if (/^data:application\/pdf/.test(src)) {
       return `<object data="${src}" type="application/pdf" class="st-pdf">
@@ -4878,8 +4855,8 @@ const DevConsole = (() => {
     if (!x) return '';
     const e = ctx.esc;
     const bits = [];
-    if (x.risk) bits.push(`<span class="st-risk is-${e(x.risk)}">${x.risk === 'low' ? '✓ nothing suspicious'
-      : x.risk === 'medium' ? '! worth a look' : '⚠ did not pass screening'}</span>`);
+    if (x.risk) bits.push(`<span class="st-risk is-${e(x.risk)}">${x.risk === 'low' ? 'Nothing suspicious'
+      : x.risk === 'medium' ? 'Worth a look' : 'Did not pass screening'}</span>`);
     if (x.docType) bits.push(`<span class="muted tiny">${e(String(x.docType).replace(/_/g, ' '))}</span>`);
     if (x.hash) bits.push(`<span class="muted tiny" title="SHA-256 of the uploaded file — the same file cannot be used twice">file ${e(x.hash.slice(0, 12))}…</span>`);
     const flags = (x.flags || []).map(f => `<li class="${f.level === 'block' ? 'no' : ''}">${e(f.text)}</li>`).join('');
@@ -4918,17 +4895,16 @@ const DevConsole = (() => {
     const nProv = list.filter(provisional).length;
     const matchRow = m => !m ? '' : `<span class="st-match">${
       [['account', 'account'], ['amount', 'amount'], ['date', 'date'], ['reference', 'reference']]
-        .map(([k, label]) => `<i class="${m[k] ? 'ok' : 'no'}">${m[k] ? '✓' : '○'} ${label}</i>`).join('')}</span>`;
+        .map(([k, label]) => `<i class="${m[k] ? 'ok' : 'no'}">${m[k] ? Icon.svg('check') : ''}${label}${m[k] ? '' : ' not matched'}</i>`).join('')}</span>`;
     host.innerHTML = `
-      ${nProv ? `<p class="wl-warn">⚡ <strong>${nProv}</strong> auto-credited top-up${nProv > 1 ? 's' : ''} still to be
+      ${nProv ? `<p class="wl-warn"><strong>${nProv}</strong> auto-credited top-up${nProv > 1 ? 's' : ''} still to be
         checked against your bank statement. The money is already spendable — confirm or reverse each one.</p>` : ''}
       ${pending.length ? '' : '<p class="muted">Nothing is waiting for approval.</p>'}
       ${order.map(t => `
       <div class="dev-row card st-top ${t.status}${provisional(t) ? ' is-provisional' : ''}">
         <div class="dev-row-head">
           <div>
-            <p class="dev-file">${provisional(t) ? '⚡' : t.status === 'approved' ? '✓' : t.status === 'declined' ? '✗' : '⏳'}
-              LKR ${Number(t.amount_lkr).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+            <p class="dev-file">LKR ${Number(t.amount_lkr).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
               <span class="dev-kind">${ctx.esc(t.reference || 'no reference')}</span>
               ${t.extracted?.manual ? '<span class="dev-kind">added by hand</span>' : ''}
               ${t.extracted?.amountTyped ? '<span class="dev-kind st-prov">amount typed, not read from the slip</span>' : ''}
@@ -4944,17 +4920,17 @@ const DevConsole = (() => {
             <button class="btn btn-gold btn-sm" data-approve="${t.id}">Approve</button>
             <button class="btn btn-ghost btn-sm" data-decline="${t.id}">Decline</button></div>`
             : provisional(t) ? `<div class="dev-inline">
-            <button class="btn btn-gold btn-sm" data-confirm="${t.id}">✓ Confirmed at the bank</button>
+            <button class="btn btn-gold btn-sm" data-confirm="${t.id}">${Icon.svg('check')} Confirmed at the bank</button>
             <button class="btn btn-ghost btn-sm qr-danger" data-decline="${t.id}">Reverse it</button></div>`
             : `<span class="muted tiny">${ctx.esc(t.status)}${t.note ? ' — ' + ctx.esc(t.note) : ''}</span>`}
         </div>
         ${t.slip
           ? `<details class="dev-collapse" ${provisional(t) ? 'open' : ''}>
-              <summary><span>View the slip${provisional(t) ? ' — check this against your statement' : ''}</span><span class="dc-caret">▸</span></summary>
+              <summary><span>View the slip${provisional(t) ? ' — check this against your statement' : ''}</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
               <div class="st-slip">${slipView(t.slip, t.id)}</div>
               ${forensicsView(t.extracted)}
             </details>`
-          : `<details class="dev-collapse"><summary><span>No slip image was kept</span><span class="dc-caret">▸</span></summary>
+          : `<details class="dev-collapse"><summary><span>No slip image was kept</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
               <p class="muted tiny">${t.extracted?.manual ? 'Added by hand, so there was never a slip.'
                 : t.extracted?.slipTooLarge ? 'The file was too large to store. The details read off it are below.'
                 : 'This top-up was created before slips were stored, or the upload carried no image.'}</p>
@@ -5106,18 +5082,9 @@ const DevConsole = (() => {
   async function renderRemakeSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          ${backLink}
-          <p class="kicker">DEVELOPER · RE-MAKE</p>
-          <h1 class="page-title">The second edition, topic by topic</h1>
-          <p class="muted">A bank is re-made one topic at a time, and while that happens both editions are
-            live — a candidate is shown the newest of each. This is the editor's side of that: what is
-            replaced, what is in review, what has not been started, and which superseded papers are
-            still being offered and want putting away.</p>
+      ${frame('remake', 'Both editions are live while the bank is re-made, and a candidate sees the newest of each topic. This shows what is replaced, what is in review, and what is still to do.')}
           <label class="wl-f" id="rm-track-wrap" style="max-width:320px"><span>Course</span>
             <select class="sel" id="rm-track"></select></label>
-        </header>
         <div id="rm-body" data-animate><p class="muted">Counting…</p></div>
       </section>`;
     ctx.FX.viewIn(view);
@@ -5195,7 +5162,7 @@ const DevConsole = (() => {
               <td>${t.papers}${t.pending ? ` <span class="tiny muted">+${t.pending} in review</span>` : ''}</td>
               <td>${t.questions.toLocaleString()}${t.state === 'archive'
                 ? ` <span class="tiny muted">(${t.oldQuestions.toLocaleString()} superseded)</span>` : ''}</td>
-              <td>${t.archivable.length ? `<button class="link-btn" data-rm-arch="${esc(t.id)}">put away</button>` : ''}</td>
+              <td>${t.archivable.length ? `<button class="link-btn" data-rm-arch="${esc(t.id)}">Put away</button>` : ''}</td>
             </tr>`).join('') : '<tr><td colspan="5" class="muted">Nothing in this state.</td></tr>'}
           </tbody>
         </table></div>
@@ -5220,7 +5187,7 @@ const DevConsole = (() => {
     if (all) all.addEventListener('click', () => archive(b.archivable, all, `Put away all ${b.archivable.length}`));
     body.querySelectorAll('[data-rm-arch]').forEach(btn => btn.addEventListener('click', () => {
       const t = b.topics.find(x => x.id === btn.dataset.rmArch);
-      if (t && t.archivable.length) archive(t.archivable, btn, 'put away');
+      if (t && t.archivable.length) archive(t.archivable, btn, 'Put away');
     }));
   }
 
@@ -5252,19 +5219,11 @@ const DevConsole = (() => {
     const { esc } = ctx;
     adFrom = adFrom || adMonthStart(); adTo = adTo || adToday();
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          ${backLink}
-          <p class="kicker">DEVELOPER · SPONSORS</p>
-          <h1 class="page-title">Campaigns, and what the sponsor is told</h1>
-          <p class="muted">A five-second message before the app opens, skippable after three.
-            Shown to free accounts only, once per session. <strong>Nothing runs until you
-            approve it</strong>, and changing the creative withdraws that approval.</p>
-        </header>
+      ${frame('ads', 'A five-second message before the app opens, once per session, for free accounts. <strong>Nothing runs until you approve it</strong>, and changing the video withdraws that approval.')}
         <div id="ad-settings" data-animate><p class="muted">Loading…</p></div>
         <div id="ad-list" data-animate><p class="muted">Loading…</p></div>
         <div class="card" data-animate>
-          <details class="dev-collapse"><summary><span class="card-title">New campaign</span><span class="dc-caret">▸</span></summary>
+          <details class="dev-collapse"><summary><span class="card-title">New campaign</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="ad-form"></div>
           </details>
         </div>
@@ -5494,14 +5453,14 @@ const DevConsole = (() => {
               <td>${esc(c.sponsor || '—')}<div class="muted tiny">${esc(c.title || '')}</div></td>
               <td><span class="ad-st ad-st-${esc(c.status)}">${esc(AD_STATE[c.status] || c.status)}</span></td>
               <td class="muted tiny">${approved
-                ? `✓ ${esc(String(c.approved_at).slice(0, 10))}`
+                ? `${esc(String(c.approved_at).slice(0, 10))}`
                 : '<span class="bad">not approved</span>'}</td>
-              <td class="muted tiny">${esc(c.starts_on || 'any')} → ${esc(c.ends_on || 'any')}</td>
+              <td class="muted tiny">${c.starts_on || c.ends_on ? `${esc(c.starts_on || 'any day')} to ${esc(c.ends_on || 'any day')}` : 'any day'}</td>
               <td>
-                ${!approved ? `<button class="link-btn" data-ad-approve="${esc(c.id)}">approve</button> ` : ''}
-                ${approved && c.status !== 'live' ? `<button class="link-btn" data-ad-live="${esc(c.id)}">put on air</button> ` : ''}
-                ${c.status === 'live' ? `<button class="link-btn" data-ad-stop="${esc(c.id)}">take off air</button> ` : ''}
-                <button class="link-btn" data-ad-edit="${esc(c.id)}">edit</button>
+                ${!approved ? `<button class="link-btn" data-ad-approve="${esc(c.id)}">Approve</button> ` : ''}
+                ${approved && c.status !== 'live' ? `<button class="link-btn" data-ad-live="${esc(c.id)}">Put on air</button> ` : ''}
+                ${c.status === 'live' ? `<button class="link-btn" data-ad-stop="${esc(c.id)}">Take off air</button> ` : ''}
+                <button class="link-btn" data-ad-edit="${esc(c.id)}">Edit</button>
               </td></tr>`;
           }).join('')}</tbody></table></div>`
           : '<p class="muted">No campaigns yet.</p>'}
@@ -5600,19 +5559,11 @@ const DevConsole = (() => {
   async function renderCoursesSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          ${backLink}
-          <p class="kicker">COURSES</p>
-          <h1 class="page-title">The exams AUREUM prepares people for</h1>
-          <p class="muted">Every piece of content belongs to one or more of these, and every candidate is on one.
-            A course can be built and filled long before it is opened — until <strong>Open</strong> is ticked
-            nobody can choose it and nothing tagged to it reaches anybody.</p>
-        </header>
+      ${frame('courses', 'Every paper, station and deck belongs to a course, and every candidate is on one. Build and fill a course first: nobody can choose it until <strong>Open</strong> is ticked.')}
         <div id="co-list" data-animate><p class="muted">Loading…</p></div>
         <div class="card" data-animate>
           <details class="dev-collapse" id="co-new-wrap">
-            <summary><span class="card-title">Open a new course</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Open a new course</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="co-form"></div>
           </details>
         </div>
@@ -5723,7 +5674,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.saveTrack(t);
         Course.bust(); await Course.load();
-        msg.textContent = '✓ Saved.'; msg.className = 'dev-row-msg good';
+        msg.textContent = 'Saved.'; msg.className = 'dev-row-msg good';
         await paintCourses(view);
         if (!existing) {
           /* The blank form is put back for the next course — which wipes
@@ -5732,7 +5683,7 @@ const DevConsole = (() => {
           host.innerHTML = courseForm(null);
           wireCourseForm(view, host, null);
           const m2 = host.querySelector('[data-cf-msg]');
-          m2.textContent = `✓ “${t.short}” created${t.isLive ? ' and open' : ' — tick Open when it is ready'}.`;
+          m2.textContent = `“${t.short}” created${t.isLive ? ' and open' : ' — tick Open when it is ready'}.`;
           m2.className = 'dev-row-msg good';
           view.querySelector('#co-new-wrap').open = false;
         }
@@ -5760,7 +5711,7 @@ const DevConsole = (() => {
             <span class="card-title">${esc(t.short)}
               <span class="co-pill ${t.isLive ? 'is-live' : ''}">${t.isLive ? 'Open' : 'Being built'}</span>
               ${t.isFree ? `<span class="co-pill">Free</span>` : `<span class="co-pill is-paid">Paid${t.priceLkr ? ' · LKR ' + esc(Number(t.priceLkr).toLocaleString('en-LK')) + '/' + (t.billingPeriod === 'year' ? 'yr' : 'mo') : ' · no price'}</span>`}</span>
-            <span class="dc-caret">▸</span>
+            <span class="dc-caret">${Icon.svg('chevron')}</span>
           </summary>
           <p class="muted">${esc(t.name)} · <code>${esc(t.id)}</code>
             ${(t.subjects || []).length ? ` · ${t.subjects.length} subjects` : ''}
@@ -5784,15 +5735,7 @@ const DevConsole = (() => {
   async function renderBillingSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        <header data-animate>
-          ${backLink}
-          <p class="kicker">DEVELOPER · SUBSCRIPTIONS</p>
-          <h1 class="page-title">Who is paying for what</h1>
-          <p class="muted">Course subscriptions taken through PayHere. Prices are set on each course in
-            <a href="#/dev/courses">Courses</a>. Setting up the merchant account and testing on the sandbox:
-            <code>docs/PAYMENTS-SETUP.md</code>.</p>
-        </header>
+      ${frame('billing', 'Course subscriptions taken through PayHere. Prices are set on each course, in <a href="#/dev/courses">Courses</a>.', 'Setting up the merchant account: <code>docs/PAYMENTS-SETUP.md</code>')}
         <div id="bl-body" data-animate><p class="muted">Loading…</p></div>
       </section>`;
     ctx.FX.viewIn(view);
@@ -5813,26 +5756,26 @@ const DevConsole = (() => {
     const monthly = paying.reduce((n, r) => n + (r.period === 'year' ? r.amountLkr / 12 : r.amountLkr), 0);
     const course = id => Course.byId(id)?.short || id;
     host.innerHTML = `
-      <div class="bl-stats">
-        <div class="card bl-stat"><strong>${paying.length}</strong><span class="muted tiny">renewing</span></div>
-        <div class="card bl-stat"><strong>${rows.filter(live).length}</strong><span class="muted tiny">with access now</span></div>
-        <div class="card bl-stat"><strong>LKR ${Math.round(monthly).toLocaleString('en-LK')}</strong><span class="muted tiny">a month, renewing</span></div>
-        <div class="card bl-stat ${asks.length ? 'is-warn' : ''}"><strong>${asks.length}</strong><span class="muted tiny">cancellations to finish</span></div>
+      <div class="dev-users-stats">
+        <div><strong>${paying.length}</strong><span>renewing</span></div>
+        <div><strong>${rows.filter(live).length}</strong><span>with access now</span></div>
+        <div><strong>LKR ${Math.round(monthly).toLocaleString('en-LK')}</strong><span>a month, renewing</span></div>
+        <div class="${asks.length ? 'is-warn' : ''}"><strong>${asks.length}</strong><span>cancellations to finish</span></div>
       </div>
       ${asks.length ? `<div class="card bl-asks">
         <h3 class="card-title">Cancellations to finish in PayHere</h3>
         <p class="muted tiny">PayHere did not confirm these. Cancel each in the PayHere portal
-          (Payments → Subscriptions, search the order id), then record it here. Until then it keeps charging.</p>
+          (Payments, then Subscriptions; search the order id), then record it here. Until then it keeps charging.</p>
         ${asks.map(r => `<div class="bl-row" data-bl="${esc(r.id)}">
           <span><strong>${esc(r.name || r.email || r.userId)}</strong> · ${esc(course(r.trackId))}
             · <code>${esc(r.orderId)}</code>${r.gatewaySubscriptionId ? ` · PayHere <code>${esc(r.gatewaySubscriptionId)}</code>` : ''}
             <span class="muted tiny">asked ${day(r.cancelRequestedAt)}</span></span>
-          <button class="btn btn-gold btn-sm" data-bl-done="${esc(r.id)}">Cancelled in PayHere ✓</button>
+          <button class="btn btn-gold btn-sm" data-bl-done="${esc(r.id)}">Cancelled in PayHere</button>
         </div>`).join('')}
       </div>` : ''}
       <div class="card">
         <h3 class="card-title">Every subscription</h3>
-        ${rows.length ? `<div class="table-wrap"><table class="table bl-table">
+        ${rows.length ? `<div class="table-scroll"><table class="table">
           <thead><tr><th>Member</th><th>Course</th><th>Amount</th><th>Status</th><th>Access to</th><th>Order</th><th>Started</th></tr></thead>
           <tbody>${rows.map(r => `<tr>
             <td>${esc(r.name || '')}<br><span class="muted tiny">${esc(r.email || '')}</span></td>
@@ -5856,17 +5799,7 @@ const DevConsole = (() => {
   async function renderCpdSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · CPD IMPORTER</p>
-          <h1 class="page-title">CPD volumes</h1>
-          <p class="muted">TOG self-assessment sets in <code>ogr-cpd-v1</code> (true/false) or <code>ogr-cpd-v2</code>
-            (true/false + SBA) JSON. Source folder:
-            <code>${esc(ctx.cfg.drive.cpdFolderId || '(set drive.cpdFolderId)')}</code>. Published volumes appear in
-            <strong>Library → CPD</strong>, for users you have granted the <strong>CPD</strong> flag in
-            <a class="link" href="#/dev/users">Users &amp; access</a> and who have switched it on in their Profile.</p>
-        </header>
+      ${frame('cpd', 'Import TOG volumes for Library, CPD. Only accounts with the CPD tool granted in <a href="#/dev/users">Users</a>, and who have switched it on in their Profile, see them.', `Drive folder <code>${ctx.esc(ctx.cfg.drive.cpdFolderId || '(set drive.cpdFolderId)')}</code> · file shape <code>ogr-cpd-v1</code> (true/false) or <code>ogr-cpd-v2</code> (with SBA)`)}
         <div class="dev-toolbar" data-animate>
           <button class="btn btn-gold" id="cp-scan">Scan Drive for CPD volumes</button>
           <span class="dev-status" id="cp-status"></span>
@@ -5875,14 +5808,14 @@ const DevConsole = (() => {
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Published volumes (<span id="cp-pub-count">…</span>)</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Published volumes (<span id="cp-pub-count">…</span>)</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <div id="cp-published"></div>
           </details>
         </div>
 
         <div class="card" data-animate>
           <details class="dev-collapse">
-            <summary><span class="card-title">Paste a volume manually</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Paste a volume manually</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <textarea id="cp-paste" class="dev-textarea" placeholder='{ "schema": "ogr-cpd-v1", "volume": "Volume 23, Issue 1", "sections": [ … ] }'></textarea>
             <button class="btn btn-primary" id="cp-paste-btn" style="margin-top:12px">Validate &amp; publish</button>
             <div id="cp-paste-result"></div>
@@ -5904,7 +5837,7 @@ const DevConsole = (() => {
       <thead><tr><th>Volume</th><th>Topics</th><th>Questions</th><th>SBA</th><th></th></tr></thead>
       <tbody>${list.map(v => { const c = cpdCounts(v); return `<tr>
         <td>${ctx.esc(v.volume || v.id)}</td><td class="muted">${c.secs}</td><td class="muted">${c.qs}</td><td class="muted">${c.sba || '—'}</td>
-        <td><button class="link-btn" data-unpub-cpd="${ctx.esc(v.id)}">unpublish</button></td></tr>`; }).join('')}</tbody>
+        <td><button class="link-btn qr-danger" data-unpub-cpd="${ctx.esc(v.id)}">Unpublish</button></td></tr>`; }).join('')}</tbody>
     </table></div>` : `<p class="muted">No CPD volumes published yet.</p>`;
     host.querySelectorAll('[data-unpub-cpd]').forEach(b => b.addEventListener('click', async () => {
       if (!confirm('Unpublish this CPD volume? Answers already given are kept.')) return;
@@ -5946,7 +5879,7 @@ const DevConsole = (() => {
     list.innerHTML = '';
     if (rejected.length) {
       list.innerHTML += rejected.map(r => `<div class="dev-row card">
-        <p class="dev-file">⚠ ${ctx.esc(r.name)}</p>
+        <p class="dev-file">${Icon.svg('warn')} ${ctx.esc(r.name)}</p>
         <p class="dev-row-msg bad">${r.errs.slice(0, 6).map(ctx.esc).join('<br>')}</p></div>`).join('');
     }
     if (!staged.length) {
@@ -5956,7 +5889,7 @@ const DevConsole = (() => {
     list.innerHTML += staged.map((d, i) => { const c = cpdCounts(d); return `
       <div class="dev-row card" data-ci="${i}">
         <div class="dev-row-head">
-          <div><p class="dev-file">📖 ${ctx.esc(d.volume || d.id)}</p>
+          <div><p class="dev-file">${ctx.esc(d.volume || d.id)}</p>
             <p class="muted tiny">${c.secs} topics · ${c.qs} questions${c.sba ? ` (${c.qs - c.sba} true/false · ${c.sba} SBA)` : ''}${d.doi ? ' · DOI ' + ctx.esc(d.doi) : ''}</p>
             <p class="muted tiny">${(d.sections || []).map(x => ctx.esc(x.topic || x.id)).join(' · ')}</p></div>
           <button class="btn btn-gold btn-sm" data-cp-approve="${i}">Publish</button>
@@ -5968,7 +5901,7 @@ const DevConsole = (() => {
       try {
         await ctx.Backend.publishCpdVolume(d);
         if (typeof CPD !== 'undefined') CPD.bustVolumes();
-        msg.textContent = '✓ Published to Library → CPD.'; msg.className = 'dev-row-msg good';
+        msg.textContent = 'Published to Library, CPD.'; msg.className = 'dev-row-msg good';
         await refreshCpdPublished(document.getElementById('view'));
       } catch (err) { msg.textContent = err.message || String(err); msg.className = 'dev-row-msg bad'; e.target.disabled = false; }
     }));
@@ -5984,7 +5917,7 @@ const DevConsole = (() => {
       await ctx.Backend.publishCpdVolume(d);
       if (typeof CPD !== 'undefined') CPD.bustVolumes();
       const c = cpdCounts(d);
-      out.innerHTML = `<p class="good">✓ Published “${ctx.esc(d.volume || d.id)}” — ${c.secs} topics, ${c.qs} statements.</p>`;
+      out.innerHTML = `<p class="good">Published “${ctx.esc(d.volume || d.id)}” — ${c.secs} topics, ${c.qs} statements.</p>`;
       await refreshCpdPublished(document.getElementById('view'));
     } catch (e) { out.innerHTML = `<p class="bad">${ctx.esc(e.message || e)}</p>`; }
   }
@@ -6091,22 +6024,13 @@ const DevConsole = (() => {
   async function renderCasesSection(view) {
     const { esc } = ctx;
     view.innerHTML = `
-      <section class="page">
-        ${backLink}
-        <header data-animate>
-          <p class="kicker">DEVELOPER · CASE IMPORTER</p>
-          <h1 class="page-title">Case discussions</h1>
-          <p class="muted">Long cases in <code>${CASE_SCHEMA}</code> JSON — a vignette, the phases with what a
-            complete answer contains, and viva questions with model answers. Published cases appear in the
-            <strong>Cases</strong> tab, for the accounts that have been granted it.
-            Source folder: <code>${esc(ctx.cfg.drive.caseFolderId || '(set drive.caseFolderId)')}</code>.</p>
-        </header>
+      ${frame('cases', 'Import long cases with their phases and viva questions. They appear in the Cases tab for the accounts you have granted it.', `Drive folder <code>${esc(ctx.cfg.drive.caseFolderId || '(set drive.caseFolderId)')}</code> · file shape <code>${CASE_SCHEMA}</code>`)}
 
         <div class="card" data-animate>
-          <h3 class="card-title">📥 Import</h3>
+          <h3 class="card-title">Import</h3>
           <div class="dev-inline">
-            <button class="btn btn-gold" id="cs-scan">🔍 Scan the Drive folder</button>
-            <label class="btn btn-ghost" style="cursor:pointer">📄 Choose files
+            <button class="btn btn-gold" id="cs-scan">${Icon.svg('search')} Scan the Drive folder</button>
+            <label class="btn btn-ghost" style="cursor:pointer">${Icon.svg('note')} Choose files
               <input type="file" id="cs-files" accept="application/json,.json" multiple hidden></label>
             ${/* The last bank without them. Cases were the one importer
                   that could only ever file under the editor's own
@@ -6117,7 +6041,7 @@ const DevConsole = (() => {
               <select class="sel" id="cs-import-subject"></select></label>
           </div>
           <details class="dev-collapse" style="margin-top:14px">
-            <summary><span class="card-title">Or paste the JSON</span><span class="dc-caret">▸</span></summary>
+            <summary><span class="card-title">Or paste the JSON</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
             <p class="muted tiny">One case object, or an array of them.</p>
             <textarea id="cs-paste" rows="8" class="dev-json" placeholder='{ "id": "case-...", "topic": "...", ... }'></textarea>
             <button class="btn btn-ghost btn-sm" id="cs-paste-go">Stage it</button>
@@ -6127,12 +6051,12 @@ const DevConsole = (() => {
         </div>
 
         <div class="card" data-animate>
-          <h3 class="card-title">📚 Published</h3>
+          <h3 class="card-title">Published</h3>
           <div id="cs-published"><p class="muted">Loading…</p></div>
         </div>
 
         <details class="dev-collapse card" data-animate>
-          <summary><span class="card-title">What a case file looks like</span><span class="dc-caret">▸</span></summary>
+          <summary><span class="card-title">What a case file looks like</span><span class="dc-caret">${Icon.svg('chevron')}</span></summary>
           <pre class="dev-json-ex">${esc(CASE_EXAMPLE)}</pre>
         </details>
       </section>`;
@@ -6205,7 +6129,7 @@ const DevConsole = (() => {
       ${good.map((d, i) => `
         <div class="dev-row card">
           <div class="dev-row-head">
-            <div><p class="dev-file">🩺 ${ctx.esc(d.topic)}${have.has(d.id) ? ' <span class="muted tiny">· replaces the published one</span>' : ''}</p>
+            <div><p class="dev-file">${ctx.esc(d.topic)}${have.has(d.id) ? ' <span class="muted tiny">· replaces the published one</span>' : ''}</p>
               <p class="muted tiny">${(d.phases || []).length} phases · ${(d.questions || []).length} viva questions ·
                 ${(d.phases || []).reduce((n, p) => n + (p.expect || []).length, 0)} expected items ·
                 ${d.minutes || 30} min · <code>${ctx.esc(d.id)}</code></p></div>
@@ -6215,7 +6139,7 @@ const DevConsole = (() => {
       ${bad.map(b => `
         <div class="dev-row card">
           <div class="dev-row-head">
-            <div><p class="dev-file">⚠️ ${ctx.esc(b.d.topic || '(no topic)')}</p>
+            <div><p class="dev-file">${Icon.svg('warn')} ${ctx.esc(b.d.topic || '(no topic)')}</p>
               <p class="muted tiny">Not imported — a case that cannot be marked would score zero out of zero and look like a pass.</p></div>
           </div>
           <ul class="dev-errs">${b.errs.map(x => `<li class="bad">${ctx.esc(x)}</li>`).join('')}</ul>
@@ -6228,7 +6152,7 @@ const DevConsole = (() => {
         stampCourse(d, '#cs-import-track', '#cs-import-subject');
         await ctx.Backend.publishCase(d);
         if (typeof Cases !== 'undefined') Cases.bustCases();
-        msg.textContent = '✓ Published to the Cases tab.'; msg.className = 'dev-row-msg good';
+        msg.textContent = 'Published to the Cases tab.'; msg.className = 'dev-row-msg good';
         await refreshCasesPublished(document.getElementById('view'));
       } catch (err) { msg.textContent = err.message || String(err); msg.className = 'dev-row-msg bad'; e.target.disabled = false; }
     }));
@@ -6243,15 +6167,15 @@ const DevConsole = (() => {
     const hub = document.getElementById('hub-cases'); if (hub) hub.textContent = list.length;
     if (!list.length) { host.innerHTML = '<p class="muted">No cases published yet.</p>'; return; }
     const courses = await moveCourses();
-    host.innerHTML = `<table class="dev-table"><thead><tr><th>Case</th><th>Course</th><th>Shape</th><th></th></tr></thead>
+    host.innerHTML = `<div class="table-scroll"><table class="table"><thead><tr><th>Case</th><th>Course</th><th>Shape</th><th></th></tr></thead>
       <tbody>${list.map(c => `<tr>
         <td><strong>${ctx.esc(c.topic || c.id)}</strong><br><span class="muted tiny">${ctx.esc(c.id)}</span></td>
         <td class="muted">${tagCell(c, courses)}</td>
         <td class="muted tiny">${c.phase_count || 0} phases · ${c.q_count || 0} questions · ${c.minutes || 30} min</td>
-        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(c.id)}" data-mv-table="case_files" data-mv-refresh="cases">move</button> ` : ''
-        }<a class="link" href="#/cases/case/${encodeURIComponent(c.id)}">Open</a>
-            <button class="link qr-danger" data-cs-del="${ctx.esc(c.id)}">Remove</button></td>
-      </tr>`).join('')}</tbody></table>`;
+        <td>${courses.length > 1 ? `<button class="link-btn" data-move="${ctx.esc(c.id)}" data-mv-table="case_files" data-mv-refresh="cases">Move</button> ` : ''
+        }<a class="link-btn" href="#/cases/case/${encodeURIComponent(c.id)}">Open</a>
+            <button class="link-btn qr-danger" data-cs-del="${ctx.esc(c.id)}">Remove</button></td>
+      </tr>`).join('')}</tbody></table></div>`;
     host.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () =>
       moveRow(view || document, host, b, list.find(x => x.id === b.dataset.move), courses)));
     host.querySelectorAll('[data-cs-del]').forEach(b => b.addEventListener('click', async () => {

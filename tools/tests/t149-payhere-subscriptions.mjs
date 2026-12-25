@@ -288,7 +288,7 @@ say('cancelling stops renewals and keeps access to the end', /Cancelled/i.test(a
 await page.evaluate(() => sessionStorage.setItem('aureum-passkey', '1'));
 await page.goto(B + '/index.html#/dev/billing'); await page.waitForTimeout(1500);
 say('#/dev/billing is routed, not the hub (both places)', /Who is paying for what/.test(await page.locator('.page').first().innerText()));
-say('  and lists the subscription', /MRCOG 2/.test(await page.locator('.bl-table').innerText()));
+say('  and lists the subscription', /MRCOG 2/.test(await page.locator('.dc .table').innerText()));
 await page.goto(B + '/index.html#/dev/courses'); await page.waitForTimeout(1500);
 say('a course\'s price is set in Courses', await page.locator('[data-co-edit="paid-test"] [data-cf="priceLkr"]').inputValue() === '2500'
   && /LKR 2,500\/mo/i.test(await page.locator('#co-list').innerText()));

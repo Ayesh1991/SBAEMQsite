@@ -319,7 +319,7 @@ const hub = await page.evaluate(() => ({
   count: (document.querySelector('#hub-remake')?.textContent || '').trim()
 }));
 say('the hub has a card for it', hub.card);
-say('  carrying the percentage', /^\d+%$/.test(hub.count), hub.count);
+say('  carrying the percentage', /^\d+% re-made$/.test(hub.count), hub.count);
 
 /* THE TRAP THIS RELEASE FELL INTO, made permanent. A section's name goes
    in two places: the dispatch in dev-console.js and the route list in

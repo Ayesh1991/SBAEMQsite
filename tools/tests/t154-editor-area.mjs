@@ -170,8 +170,8 @@ const twice = ['.er-opt', '.er-card', '.er-f textarea', '.er-preview', '.pr-mine
 say('each part of the Editor area has one rule', twice.length === 0, twice.join(', '));
 const html = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...html.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '154', vs.join(', '));
-say('  the service worker agrees', /aureum-v154/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', sw.includes('aureum-v' + vs[0]));
 
 console.log('\nfails=' + fails);
 process.exit(fails ? 1 : 0);
