@@ -1150,7 +1150,7 @@ const Essay = (() => {
   const unknownFields = f => { const out = []; auditFields(f, FIELD_SPEC, '', out); return out; };
   function animateDial(el, pct) {
     el.style.setProperty('--pct', pct);
-    const col = pct >= 75 ? '#34d399' : pct >= 65 ? '#5eead4' : pct >= 50 ? '#e8a33d' : '#e05263';
+    const col = pct >= 75 ? 'var(--good)' : pct >= 65 ? 'var(--blue)' : pct >= 50 ? 'var(--amber)' : 'var(--bad)';
     el.style.background = `conic-gradient(${col} ${pct * 3.6}deg, rgba(255,255,255,.08) 0)`;
   }
   function renderMd(md) {

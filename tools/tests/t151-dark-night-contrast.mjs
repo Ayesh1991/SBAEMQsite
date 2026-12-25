@@ -31,9 +31,10 @@ const sec = t => console.log('\n======== ' + t + ' ========');
 /* ---------------------------------------------------------------- */
 sec('1. DARK AND NIGHT ARE READABLE (WCAG AA, every screen)');
 for (const theme of ['dark', 'night']) {
-  const { results, errors } = await audit({ theme, base: B, width: 1300 });
+  const { results, errors, broken } = await audit({ theme, base: B, width: 1300 });
   say(`${theme}: no text below AA`, results.length === 0, results.length + ' failing');
   results.slice(0, 15).forEach(r => console.log(`      ${r.ratio}/${r.need}  ${r.what}  ${r.fg} on ${r.bg}  "${r.text}"  ${r.route}`));
+  say(`  every screen really opened, in this theme`, broken.length === 0, broken.join(' | '));
   say(`  and no screen threw`, errors.length === 0, errors.slice(0, 3).join(' | '));
 }
 
@@ -72,8 +73,8 @@ say('no theme dims text with opacity any more',
 sec('4. STAMPS');
 const h = readFileSync('index.html', 'utf8'), sw = readFileSync('sw.js', 'utf8');
 const vs = [...new Set([...h.matchAll(/\?v=(\d+)/g)].map(m => m[1]))];
-say('one version across every asset', vs.join() === '151', vs.join(', '));
-say('  the service worker agrees', /aureum-v151/.test(sw));
+say('one version across every asset', vs.length === 1, vs.join(', '));
+say('  the service worker agrees', vs.length === 1 && sw.includes("'aureum-v" + vs[0] + "'"));
 
 console.log('\nfails=' + fails);
 process.exit(fails ? 1 : 0);

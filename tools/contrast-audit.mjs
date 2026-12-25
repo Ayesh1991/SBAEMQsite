@@ -11,16 +11,25 @@
 
      node tools/contrast-audit.mjs                 # light theme
      node tools/contrast-audit.mjs dark            # any theme
+     node tools/contrast-audit.mjs light 390       # at a phone's width
      node tools/contrast-audit.mjs light --json    # machine-readable
 
    Used by t150 (light) and t151 (dark, night) to hold every theme to AA;
-   run it by hand after any colour change. It measures colour only — it cannot see text drawn in
-   an image or a canvas, and it treats a translucent background over a
-   picture as if the picture were the page background. */
+   run it by hand after any colour change. It measures colour only — it cannot
+   see text drawn in an image or a canvas, and it treats a translucent
+   background over a picture as if the picture were the page background.
+
+   A ROUTE THAT DID NOT OPEN IS A FAILURE (v152). Until then the seeded
+   paper was hidden by the cached catalogue, so the paper, the question and
+   the review pages were never measured: the audit read the error page in
+   their place and passed it. `broken` lists any such route.
+
+   Text inside an SVG counts too — it is where the light theme's charts were
+   printing near-white numbers on white. */
 import { launch } from './tests/browser.mjs';
 
 export const ROUTES = [
-  '#/', '#/auth', '#/dashboard', '#/library', '#/paper/ca-paper', '#/quiz/ca-paper/SBA/study',
+  '#/', '#/auth', '#/dashboard', '#/library', '#/paper/ca-paper', '#/quiz/ca-paper/SBA/study', '#/quiz/ca-paper/SBA/exam',
   '#/results/LAST', '#/osce', '#/osce/station/ca-osce', '#/cards', '#/cards/ca-deck', '#/cases',
   '#/library/essay', '#/studio', '#/editor', '#/review', '#/profile', '#/subscription', '#/billing',
   '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
@@ -85,7 +94,7 @@ function measure() {
     return true;
   };
   const name = el => {
-    const cls = [...el.classList].slice(0, 2).join('.');
+    const cls = [...(el.classList || [])].slice(0, 2).join('.');
     const p = el.parentElement;
     const pc = p ? [...p.classList].slice(0, 1).join('.') : '';
     return (pc ? '.' + pc + ' > ' : '') + el.tagName.toLowerCase() + (cls ? '.' + cls : '');
@@ -93,9 +102,9 @@ function measure() {
   const out = [];
   const seen = new Set();
   for (const el of document.querySelectorAll('body *')) {
-    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|CANVAS|VIDEO|IMG|OPTION|TEXTAREA)$/i.test(el.tagName)) continue;
-    if (el.closest('svg, [aria-hidden="true"], .sr-only, .visually-hidden')) continue;
-    const own = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim().length > 1)
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|CANVAS|VIDEO|IMG|OPTION|TEXTAREA|TITLE|DEFS)$/i.test(el.tagName)) continue;
+    if (el.closest('[aria-hidden="true"], .sr-only, .visually-hidden')) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3 && /[\p{L}\p{N}]|\S\S/u.test(n.textContent))
       .map(n => n.textContent.trim()).join(' ');
     const isField = el.tagName === 'INPUT' && /^(text|email|number|search|tel|password|date|)$/.test(el.type || '') && el.value;
     if (!own && !isField) continue;
@@ -111,7 +120,7 @@ function measure() {
     let fgs;
     if (clipText) fgs = stops(cs.backgroundImage);
     else {
-      const c = parse(cs.color); if (!c) continue;
+      const c = parse(el.closest('svg') ? cs.fill : cs.color); if (!c) continue;
       /* Transparent text inside a gradient-clipped parent is painted by the
          parent's gradient (the results page's big percentage). */
       if (c.a === 0) {
@@ -141,14 +150,20 @@ function measure() {
   return out;
 }
 
-export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', routes = ROUTES, width = 1300 } = {}) {
+export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', routes = ROUTES, width = 1300, sabotage = '' } = {}) {
   const browser = await launch();
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
   await ctx.addInitScript(t => {
     let real;
     Object.defineProperty(window, 'AUREUM_CONFIG', { configurable: true, get() { return real; },
       set(v) { real = v; if (real) real.supabase = { url: '', anonKey: '' }; } });
-    try { localStorage.setItem('aureum.theme', t); } catch {}
+    /* As a CHOICE, not just a stored name: a theme nobody picked gives way
+       to the default when the account loads, and the audit then measures
+       light three times and reports three passes. */
+    try {
+      localStorage.setItem('aureum.theme', t);
+      localStorage.setItem('aureum.appearance', JSON.stringify({ theme: t, picked: true }));
+    } catch {}
     /* The pre-roll and first-run tours would sit over the page. */
     try { sessionStorage.setItem('aureum-passkey', '1'); } catch {}
   }, theme);
@@ -158,11 +173,19 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
   page.on('pageerror', e => errors.push(e.message));
 
   const results = [];
-  const visit = async (route) => {
-    await page.goto(base + '/index.html' + route, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1600);
-    const rows = await page.evaluate(measure);
+  const broken = [], read = {};
+  const visit = async (route, on = page) => {
+    await on.goto(base + '/index.html' + route, { waitUntil: 'domcontentloaded' });
+    await on.waitForTimeout(1600);
+    if (await on.evaluate(() => /^Something went wrong/.test(document.querySelector('#view h1')?.textContent || ''))) broken.push(route);
+    const shown = await on.evaluate(() => document.documentElement.getAttribute('data-theme') || 'dark');
+    if (shown !== theme) broken.push(route + ' (drawn in the ' + shown + ' theme)');
+    /* The control: t152 passes a rule that breaks a colour and expects this
+       to say so. An audit that cannot fail is not evidence. */
+    if (sabotage) { await on.addStyleTag({ content: '* { transition: none !important } ' + sabotage }); await on.waitForTimeout(300); }
+    const rows = await on.evaluate(measure);
     rows.forEach(r => results.push(Object.assign({ route }, r)));
+    read[route] = await on.evaluate(() => (document.getElementById('view')?.innerText || '').trim().length);
   };
 
   /* Signed out first: the landing page and the sign-in card. */
@@ -195,18 +218,30 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
     const a = await Backend.recordAttempt({ paperId: 'ca-paper', kind: 'SBA', mode: 'study', total: 2, correct: 1,
       percent: 50, durationSec: 60, detail: [] }).catch(() => null);
     window.__lastAttempt = a && (a.attemptId || a.id);
+    /* The catalogue is cached on the device for fifteen minutes, and it was
+       cached before the paper above existed. */
+    Data.bustPapers();
   });
   const last = await page.evaluate(() => window.__lastAttempt || '');
-  for (const r of routes.filter(r => r !== '#/' && r !== '#/auth')) await visit(r === '#/results/LAST' ? '#/results/' + last : r);
+  /* Four tabs of one signed-in browser: the screens only read, so they do
+     not get in each other's way, and three themes fit in a coffee break. */
+  const queue = routes.filter(r => r !== '#/' && r !== '#/auth').map(r => r === '#/results/LAST' ? '#/results/' + last : r);
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    const tab = await ctx.newPage();
+    tab.setDefaultTimeout(20000);
+    tab.on('pageerror', e => errors.push(e.message));
+    while (queue.length) await visit(queue.shift(), tab);
+  }));
 
   await browser.close();
-  return { theme, results, errors };
+  return { theme, results, errors, broken, read };
 }
 
 /* ---------- run from the command line ---------- */
 if (import.meta.url === 'file://' + process.argv[1]) {
   const theme = process.argv.find(a => /^(light|dark|night)$/.test(a)) || 'light';
-  const { results, errors } = await audit({ theme });
+  const width = Number(process.argv.find(a => /^\d{3,4}$/.test(a))) || 1300;
+  const { results, errors, broken } = await audit({ theme, width });
   if (process.argv.includes('--json')) { console.log(JSON.stringify(results, null, 1)); process.exit(0); }
   const groups = {};
   for (const r of results) {
@@ -220,5 +255,6 @@ if (import.meta.url === 'file://' + process.argv[1]) {
     console.log(`${String(g.ratio).padEnd(5)} (need ${g.need})  ${g.what}${g.gradientText ? ' [gradient text]' : ''}`);
     console.log(`      ${g.fg} on ${g.bg} · ${g.size}px · "${g.text}" · ${[...g.routes].slice(0, 4).join(' ')}${g.routes.size > 4 ? ' …' : ''}`);
   }
+  if (broken.length) console.log('\nDID NOT OPEN, so was not measured:\n  ' + broken.join('\n  '));
   if (errors.length) console.log('\npage errors:\n  ' + errors.join('\n  '));
 }

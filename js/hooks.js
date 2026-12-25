@@ -39,7 +39,7 @@ const Hooks = (() => {
   const PALETTE = [
     { id: 'paper',    name: 'Paper',     dark: '#e6eaf5', light: '#1e2636' },
     { id: 'sand',     name: 'Sand',      dark: '#e9dfc6', light: '#5a4a24' },
-    { id: 'amber',    name: 'Amber',     dark: '#f4c95d', light: '#8a6212' },
+    { id: 'amber',    name: 'Amber',     dark: '#ffb981', light: '#97420a' },
     { id: 'peach',    name: 'Peach',     dark: '#f3bd9a', light: '#9c5322' },
     { id: 'rose',     name: 'Rose',      dark: '#f0aab7', light: '#a82f4a' },
     { id: 'lavender', name: 'Lavender',  dark: '#c4b2f5', light: '#5b31d6' },

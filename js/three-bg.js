@@ -16,6 +16,7 @@ const ThreeBG = (() => {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let energySaving = false;   // set by the app from the user's pref
   let paused = false;         // tab hidden → stop rendering (battery)
+  let resting = true;         // any page but the landing: nothing to draw
 
   function supported() {
     return typeof THREE !== 'undefined' && !reducedMotion && !energySaving;
@@ -25,8 +26,8 @@ const ThreeBG = (() => {
     const COUNT = 900;
     const positions = new Float32Array(COUNT * 3);
     const colors = new Float32Array(COUNT * 3);
-    const cA = new THREE.Color('#5eead4');   // teal strand
-    const cB = new THREE.Color('#a78bfa');   // violet strand
+    const cA = new THREE.Color('#8f6bff');   // violet strand
+    const cB = new THREE.Color('#5f86ff');   // blue strand
     const cRung = new THREE.Color('#38508f');
 
     for (let i = 0; i < COUNT; i++) {
@@ -115,7 +116,7 @@ const ThreeBG = (() => {
   }
 
   function loop(t) {
-    if (paused) { raf = null; return; }        // suspended while tab is hidden
+    if (paused || resting) { raf = null; return; }   // hidden tab, or a page that has no scene
     raf = requestAnimationFrame(loop);
     // Battery: the helix breathes slowly, so ~30fps is visually identical to
     // 60fps here and halves GPU/CPU work. Skip every other frame.
@@ -137,9 +138,14 @@ const ThreeBG = (() => {
     renderer.render(scene, camera);
   }
 
-  /** Interior pages dim the scene so content stays legible. */
+  /** The scene belongs to the landing page. Since v152 the pages people
+      work on sit on a plain ground: it reads as a product, and a phone is
+      no longer rendering particles behind a question for three hours. */
   function setMood(mode) {
-    intensity = mode === 'hero' ? 1 : 0.35;
+    resting = mode !== 'hero';
+    const c = document.getElementById('bg-canvas');
+    if (c) c.style.visibility = resting ? 'hidden' : '';
+    if (!resting && !paused && renderer && raf == null) loop(performance.now());
   }
 
   function stop() {
@@ -149,7 +155,7 @@ const ThreeBG = (() => {
   // battery: freeze the render loop whenever the tab is not visible
   document.addEventListener('visibilitychange', () => {
     paused = document.hidden;
-    if (!paused && renderer && raf == null) loop(performance.now());
+    if (!paused && !resting && renderer && raf == null) loop(performance.now());
   });
   // energy-saving pref (from Profile): tear the scene down entirely / restore
   function setEnergySaving(on) {

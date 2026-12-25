@@ -211,7 +211,7 @@
      per-component colour overrides. These keep their old names because the
      rest of the app calls them, but they are now thin wrappers — there is
      exactly one place that decides what the interface looks like. */
-  const applyTheme = theme => Appearance.set({ theme: THEMES.includes(theme) ? theme : 'dark' });
+  const applyTheme = theme => Appearance.set({ theme: THEMES.includes(theme) ? theme : 'light' });
   const applyEnergySaving = on => Appearance.set({ energy: !!on });
   // apply the user's stored prefs (cloud) once known; localStorage handled the instant boot
   let _apChecked = false;
@@ -238,27 +238,35 @@
     // at a time, so the grant IS the decision
     const casesOn = typeof Cases !== 'undefined' && Cases.allowed(user);
     const fcOn = isDev || (isPaid(user) && user?.featureFlags?.flashcards && user?.prefs?.flashcards);
+    /* ONE LIST for every shape of the menu: the sidebar, the sheet under the
+       bar and the test that reads #nav-links are all this markup, and the
+       stylesheet decides which it looks like (see "nav" in styles.css). */
+    const at = location.hash;
+    const on = (...starts) => starts.some(s => at.startsWith(s));
+    const link = (href, icon, label, active, badge = '') =>
+      `<a href="${href}"${active ? ' class="active" aria-current="page"' : ''}>${navIcon(icon)}<span>${label}</span>${badge}</a>`;
+    /* FLASHCARDS IS NOT A THEORY TAB — v134. Theory is the exam: the bank,
+       the mocks, the essays, the mistakes they produce. Spaced repetition is
+       REVISION, done on a different day for a different reason. So #/cards
+       is not one of the addresses that light Theory. */
+    const theory = on('#/library', '#/paper', '#/simulator', '#/mistakes', '#/quiz', '#/results');
     nav.innerHTML = `
       <a class="brand" href="#/">
-        <img class="brand-logo" src="assets/logo-mark.svg" alt=""> ${esc(cfg.brandName)}<span class="brand-sub">${esc(cfg.brandTag)}</span>
+        <img class="brand-logo" src="assets/logo-mark.svg" alt="">
+        <span>${esc(cfg.brandName)}<span class="brand-sub">${esc(cfg.brandTag)}</span></span>
       </a>
-      ${user ? `<button class="nav-burger" id="nav-burger" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>` : ''}
+      ${user ? `<button class="nav-burger" id="nav-burger" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><span></span><span></span><span></span></button>` : ''}
       <div class="nav-links" id="nav-links">
         ${user ? `
-          <a href="#/dashboard" class="${location.hash === '#/dashboard' ? 'active' : ''}">Dashboard</a>
-          ${/* FLASHCARDS IS NOT A THEORY TAB — v134. Theory is the exam:
-                the bank, the mocks, the essays, the mistakes they produce.
-                Spaced repetition is REVISION, done on a different day for
-                a different reason, and burying it in the exam's sub-nav
-                made it look like a component of a paper. Note that #/cards
-                is no longer one of the addresses that light Theory. */''}
-          <a href="#/library" class="${location.hash.startsWith('#/library') || location.hash.startsWith('#/paper')
-            || location.hash.startsWith('#/simulator')
-            || location.hash.startsWith('#/mistakes') ? 'active' : ''}">Theory</a>
-          ${fcOn ? `<a href="#/cards" class="${location.hash.startsWith('#/cards') ? 'active' : ''}">Flashcards</a>` : ''}
-          <a href="#/osce" class="${location.hash.startsWith('#/osce') ? 'active' : ''}">OSCE</a>
-          ${casesOn ? `<a href="#/cases" class="${location.hash.startsWith('#/cases') ? 'active' : ''}">Cases</a>` : ''}
-          <a href="#/studio" class="${location.hash === '#/studio' ? 'active' : ''}">Studio<span class="nav-badge nav-badge-tea" id="nav-tea-badge" hidden></span></a>
+          ${link('#/dashboard', 'home', 'Dashboard', at === '#/dashboard')}
+          ${link('#/library', 'book', 'Theory', theory)}
+          ${link('#/osce', 'mic', 'OSCE', on('#/osce'))}
+          ${fcOn ? link('#/cards', 'cards', 'Flashcards', on('#/cards')) : ''}
+          ${casesOn ? link('#/cases', 'case', 'Cases', on('#/cases')) : ''}
+          ${link('#/studio', 'chat', 'Studio', at === '#/studio',
+            '<span class="nav-badge nav-badge-tea" id="nav-tea-badge" hidden></span>')}
+          ${link('#/groups', 'people', 'Groups', on('#/group'))}
+          ${link('#/profile', 'user', 'Profile', at === '#/profile')}
           ${/* THE EDITOR'S DOOR, and only theirs. Until v122 this said "Peer
                 review" and was in everybody's menu: any candidate could open
                 the flagged list and propose a correction. That was right
@@ -269,12 +277,25 @@
                 Flagging is untouched. A candidate still flags a question
                 they doubt while practising, which is where flagging belongs;
                 what moved behind the role is answering the flag. */''}
-          ${isEd ? `<a href="#/editor" class="${location.hash.startsWith('#/editor') ? 'active' : ''}">Editor<span class="nav-badge" id="nav-ed-badge" hidden></span></a>` : ''}
-          ${isDev ? `<a href="#/dev" class="${location.hash.startsWith('#/dev') ? 'active' : ''}">Developer<span class="nav-badge" id="nav-dev-badge" hidden></span></a>` : ''}
-          <a href="#/profile" class="${location.hash === '#/profile' ? 'active' : ''}">Profile</a>
-          <button class="btn btn-ghost btn-sm" id="nav-logout">Sign out</button>
+          ${isEd ? '<div class="nav-sep" role="presentation"></div>' + link('#/editor', 'edit', 'Editor', on('#/editor'),
+            '<span class="nav-badge" id="nav-ed-badge" hidden></span>') : ''}
+          ${isDev ? link('#/dev', 'gear', 'Developer', on('#/dev'),
+            '<span class="nav-badge" id="nav-dev-badge" hidden></span>') : ''}
+          <div class="nav-foot">
+            <div class="nav-course" id="nav-course" hidden></div>
+            <button type="button" class="nav-out" id="nav-logout">Sign out</button>
+          </div>
         ` : `<a href="#/auth" class="btn btn-primary btn-sm">Sign in</a>`}
       </div>`;
+    document.body.classList.toggle('app', !!user);
+    /* SITTING SOMETHING. The bottom menu goes away while a clock or an
+       answer is on screen: its buttons land where Next is, and one tap on
+       the wrong one leaves a timed paper. The top bar's menu is the way out. */
+    document.body.classList.toggle('nav-focus',
+      /^#\/(quiz\/|simulator\/run|osce\/(run|circuit|mark|ai)\/|cases\/run\/|editor\/review\/)/.test(at));
+    renderTabbar(user, { theory, fcOn });
+    paintNavCourse(user);
+    toggleMenu(false);
     nav.querySelector('#nav-logout')?.addEventListener('click', async () => {
       await Backend.signOut(); sessionStorage.removeItem('aureum-dev');
       /* WHOSE ENROLMENTS ARE THOSE. The course is held in memory for the
@@ -284,17 +305,65 @@
       try { Course.bust(); } catch {}
       location.hash = '#/';
     });
-    // mobile: hamburger dropdown (links collapse into a sheet under the bar)
-    const burger = nav.querySelector('#nav-burger');
-    burger?.addEventListener('click', () => {
-      const open = nav.classList.toggle('nav-open');
-      burger.setAttribute('aria-expanded', String(open));
-    });
-    nav.querySelectorAll('.nav-links a').forEach(a => a.addEventListener('click', () => nav.classList.remove('nav-open')));
+    nav.querySelector('#nav-burger')?.addEventListener('click', () => toggleMenu());
+    nav.querySelectorAll('.nav-links a').forEach(a => a.addEventListener('click', () => toggleMenu(false)));
     // developer: pending approvals badge (proposals + registrations)
     if (isDev) refreshDevBadge();
     // tea room: unread count on the Studio tab, kept live by the module
     if (user) paintTeaBadge(typeof TeaRoom !== 'undefined' ? TeaRoom.unreadCount() : 0);
+  }
+
+  /* Drawn, not emoji: an emoji is a different picture on every phone and
+     cannot take the colour of the row it sits in. 24-unit grid, stroke only. */
+  const NAV_ICONS = {
+    home: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',
+    book: 'M12 6c-2-1.500-5-2-8-1.500V18c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V4.500C17 4 14 4.500 12 6zM12 6v13.500',
+    mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
+    cards: 'M8 4h11a1 1 0 0 1 1 1v10M4 9h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
+    case: 'M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 8h16v11H4zM12 11v5M9.500 13.500h5',
+    chat: 'M4 5h16v11H11l-4 4v-4H4z',
+    people: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 3-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500',
+    user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7',
+    edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
+    gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+    more: 'M4 7h16M4 12h16M4 17h16'
+  };
+  const navIcon = id => `<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${NAV_ICONS[id]}"/></svg>`;
+
+  function toggleMenu(force) {
+    const nav = document.getElementById('nav');
+    const open = nav.classList.toggle('nav-open', force);
+    document.body.classList.toggle('menu-open', open);
+    document.querySelectorAll('#nav-burger, #tab-more').forEach(b => b.setAttribute('aria-expanded', String(open)));
+  }
+
+  /* The phone's bottom menu: the everyday four, and More, which opens the
+     same list the burger opens. It holds no destination that list lacks. */
+  function renderTabbar(user, { theory, fcOn }) {
+    const bar = document.getElementById('tabbar');
+    if (!bar) return;
+    if (!user) { bar.innerHTML = ''; return; }
+    const at = location.hash;
+    const tab = (href, icon, label, active) =>
+      `<a href="${href}"${active ? ' class="active" aria-current="page"' : ''}>${navIcon(icon)}${label}</a>`;
+    bar.innerHTML = tab('#/dashboard', 'home', 'Home', at === '#/dashboard')
+      + tab('#/library', 'book', 'Theory', theory)
+      + tab('#/osce', 'mic', 'OSCE', at.startsWith('#/osce'))
+      + (fcOn ? tab('#/cards', 'cards', 'Cards', at.startsWith('#/cards'))
+        : tab('#/studio', 'chat', 'Studio', at === '#/studio'))
+      + `<button type="button" id="tab-more" aria-expanded="false" aria-controls="nav-links">${navIcon('more')}More</button>`;
+    bar.querySelector('#tab-more').addEventListener('click', () => toggleMenu());
+  }
+
+  /* Which exam all of this is filtered to, always in sight. Best effort: a
+     menu must not wait for, or fail with, a read of the enrolments. */
+  async function paintNavCourse(user) {
+    if (!user || typeof Course === 'undefined') return;
+    try { await Course.load(); } catch { return; }
+    const box = document.getElementById('nav-course'), c = Course.current();
+    if (!box || !c) return;
+    box.innerHTML = `<span>Your course</span><strong>${esc(c.short || c.name)}</strong><a href="#/profile">Change course</a>`;
+    box.hidden = false;
   }
 
   function paintTeaBadge(n) {
@@ -1163,12 +1232,12 @@
   /* ================= library (collapsible + search) ================= */
 
   const CAT_META = {
-    obstetrics:  { letter: 'O', grad: 'linear-gradient(135deg,#5eead4,#3987e5)', glow: 'rgba(94,234,212,0.35)' },
-    gynaecology: { letter: 'G', grad: 'linear-gradient(135deg,#a78bfa,#e879b9)', glow: 'rgba(167,139,250,0.35)' },
-    governance:  { letter: 'C', grad: 'linear-gradient(135deg,#f4c95d,#e8a33d)', glow: 'rgba(244,201,93,0.32)' },
-    tog:         { letter: 'T', grad: 'linear-gradient(135deg,#3987e5,#5eead4)', glow: 'rgba(57,135,229,0.32)' }
+    obstetrics:  { letter: 'O', grad: 'linear-gradient(135deg,#6d3bea,#4b3fd6)', glow: 'rgba(109,59,234,0.35)' },
+    gynaecology: { letter: 'G', grad: 'linear-gradient(135deg,#b0348c,#8a2aa0)', glow: 'rgba(176,52,140,0.35)' },
+    governance:  { letter: 'C', grad: 'linear-gradient(135deg,#b4500b,#97420a)', glow: 'rgba(194,87,12,0.32)' },
+    tog:         { letter: 'T', grad: 'linear-gradient(135deg,#2350c8,#1a6fa8)', glow: 'rgba(59,99,236,0.32)' }
   };
-  function catMeta(id) { return CAT_META[id] || { letter: (id || '?')[0].toUpperCase(), grad: 'var(--grad)', glow: 'rgba(94,234,212,0.3)' }; }
+  function catMeta(id) { return CAT_META[id] || { letter: (id || '?')[0].toUpperCase(), grad: 'var(--grad)', glow: 'rgba(109,59,234,0.3)' }; }
 
   // Library is a HUB: Question bank + Essay + (Flashcards, My mistakes when
   // enabled) share a sub-nav. This shell renders that bar around any inner
@@ -2409,7 +2478,7 @@
     const maxDay = Math.max(...series.map(d => d.cost), 0.0001);
     const spark = series.map((d, i) => {
       const h = Math.max(1, Math.round((d.cost / maxDay) * 42));
-      return `<rect x="${i * 8}" y="${46 - h}" width="6" height="${h}" rx="1.5" fill="${d.cost > 0 ? '#f4c95d' : '#3a405e'}"><title>${d.day}: ${Billing.usd(d.cost, 4)}</title></rect>`;
+      return `<rect x="${i * 8}" y="${46 - h}" width="6" height="${h}" rx="1.5" fill="${d.cost > 0 ? 'var(--teal)' : 'var(--hairline)'}"><title>${d.day}: ${Billing.usd(d.cost, 4)}</title></rect>`;
     }).join('');
 
     host.innerHTML = `
@@ -2482,7 +2551,7 @@
     const shown = series.slice(-14);                 // last 14 mocks
     const W = 720, H = 220, PAD = 34, bw = (W - PAD * 2) / Math.max(shown.length, 6);
     const y = p => H - 30 - (p / 100) * (H - 60);
-    const bandCol = p => p >= 70 ? '#34d399' : p >= 50 ? '#e8a33d' : '#e05263';
+    const bandCol = p => p >= 70 ? 'var(--good)' : p >= 50 ? 'var(--amber)' : 'var(--bad)';
     const bars = shown.map((m, i) => {
       const x = PAD + i * bw + bw * 0.18, w = bw * 0.64, h = (H - 30) - y(m.percent);
       return `<rect x="${x}" y="${y(m.percent)}" width="${w}" height="${Math.max(2, h)}" rx="4"
@@ -2510,15 +2579,14 @@
             <linearGradient id="mgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#0d9468"/></linearGradient>
             <linearGradient id="mgA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4c95d"/><stop offset="1" stop-color="#b57b1e"/></linearGradient>
             <linearGradient id="mgR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e05263"/><stop offset="1" stop-color="#8f2836"/></linearGradient>
-            <filter id="mglow"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
           </defs>
-          ${[0, 25, 50, 75, 100].map(g => `<line x1="${PAD}" y1="${y(g)}" x2="${W - PAD}" y2="${y(g)}" stroke="rgba(255,255,255,.05)"/>` +
-            `<text x="${PAD - 8}" y="${y(g) + 3}" text-anchor="end" font-size="9" fill="#5b6478">${g}</text>`).join('')}
-          <line x1="${PAD}" y1="${y(70)}" x2="${W - PAD}" y2="${y(70)}" stroke="#34d399" stroke-dasharray="6 5" opacity=".55"/>
-          <text x="${W - PAD}" y="${y(70) - 5}" text-anchor="end" font-size="9" fill="#34d399">PASS 70%</text>
+          ${[0, 25, 50, 75, 100].map(g => `<line x1="${PAD}" y1="${y(g)}" x2="${W - PAD}" y2="${y(g)}" stroke="var(--hairline)"/>` +
+            `<text x="${PAD - 8}" y="${y(g) + 3}" text-anchor="end" font-size="9" fill="var(--ink-3)">${g}</text>`).join('')}
+          <line x1="${PAD}" y1="${y(70)}" x2="${W - PAD}" y2="${y(70)}" stroke="var(--good)" stroke-dasharray="6 5" opacity=".55"/>
+          <text x="${W - PAD}" y="${y(70) - 5}" text-anchor="end" font-size="9" fill="var(--good)">PASS 70%</text>
           ${bars}
-          ${shown.length > 1 ? `<polyline points="${pts}" fill="none" stroke="#7dd3fc" stroke-width="2" filter="url(#mglow)" opacity=".9"/>` : ''}
-          ${shown.map((m, i) => `<circle cx="${PAD + i * bw + bw / 2}" cy="${y(m.percent)}" r="3" fill="#7dd3fc"/>`).join('')}
+          ${shown.length > 1 ? `<polyline points="${pts}" fill="none" stroke="var(--blue)" stroke-width="2"/>` : ''}
+          ${shown.map((m, i) => `<circle cx="${PAD + i * bw + bw / 2}" cy="${y(m.percent)}" r="3" fill="var(--blue)"/>`).join('')}
         </svg>
         <p class="tiny muted">Every completed mock also pays into your Total XP (10 XP per correct answer). Designed papers are charted separately in the simulator.</p>
       </div>`;
@@ -3349,14 +3417,14 @@
     const panel = view.querySelector('#studio-panel');
     const consoleEl = view.querySelector('#studio-console');
     const tiles = [
-      { id: 'tearoom', ico: '☕', title: 'Tea room', sub: 'Discuss with friends', count: (typeof TeaRoom !== 'undefined' ? TeaRoom.unreadCount() : 0) || '💬', accent: 'linear-gradient(135deg,#f4c95d,#e8a33d)' },
-      { id: 'creations', ico: '✨', title: 'AI creations', sub: 'Charts · mind maps · chats', count: creations.length, accent: 'linear-gradient(135deg,#7dd3fc,#a78bfa)' },
-      { id: 'notes', ico: '🗒', title: 'My notes', sub: 'Quick jottings by question', count: noteList.length, accent: 'linear-gradient(135deg,#5eead4,#34d399)' },
+      { id: 'tearoom', ico: '☕', title: 'Tea room', sub: 'Discuss with friends', count: (typeof TeaRoom !== 'undefined' ? TeaRoom.unreadCount() : 0) || '💬', accent: 'linear-gradient(135deg,#e06e1a,#c2570c)' },
+      { id: 'creations', ico: '✨', title: 'AI creations', sub: 'Charts · mind maps · chats', count: creations.length, accent: 'linear-gradient(135deg,#6d3bea,#3b63ec)' },
+      { id: 'notes', ico: '🗒', title: 'My notes', sub: 'Quick jottings by question', count: noteList.length, accent: 'linear-gradient(135deg,#0b7a5b,#10a076)' },
       /* A LINK, NOT A FOURTH PANEL. A group has a page of its own with five
          tabs on it; squeezing that into a tile beside the shared wall is
          how groups ended up scattered over three surfaces in the first
          place. */
-      { id: 'groups', ico: '👥', title: 'Study groups', sub: 'Wall · chat · files · papers', count: '→', accent: 'linear-gradient(135deg,#a78bfa,#f472b6)', go: '#/groups' }
+      { id: 'groups', ico: '👥', title: 'Study groups', sub: 'Wall · chat · files · papers', count: '→', accent: 'linear-gradient(135deg,#8a2aa0,#b0348c)', go: '#/groups' }
     ];
     let active = 'tearoom';
     function drawConsole() {

@@ -96,7 +96,7 @@ const Flashcards = (() => {
   function deckCardHTML(d, st) {
     const pct = st.total ? Math.round((st.learned / st.total) * 100) : 0;
     return `
-      <a class="fc-deck" href="#/cards/${encodeURIComponent(d.id)}" style="--fc-accent:linear-gradient(135deg,#a78bfa,#5eead4)">
+      <a class="fc-deck" href="#/cards/${encodeURIComponent(d.id)}" style="--fc-accent:linear-gradient(135deg,#6d3bea,#3b63ec)">
         <div class="fc-deck-top">
           <span class="fc-deck-ico">🃏</span>
           ${st.reviewDue ? `<span class="fc-due-badge">${st.reviewDue} to review</span>`

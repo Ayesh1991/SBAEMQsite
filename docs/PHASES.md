@@ -1359,6 +1359,35 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v152 — The new shell (redesign, stage 2 of 4: the foundation)
+
+The mechanism was right and the look was not: a serif, gold-on-navy site
+that read as a personal project. The redesign replaces the look on top of
+the same app, in stages. This one changes no feature.
+
+- **Violet to blue**, one typeface (Plus Jakarta Sans), white cards with
+  soft shadows, sentence-case labels instead of spaced capitals.
+- **A sidebar** from 1024px; below that a top bar and a **bottom menu**
+  (Home, Theory, OSCE, Cards, More). One list of links drives all of it.
+  The bottom menu goes away while something is being sat.
+- **Light is the default.** The app used to write its own default, dark,
+  to every device that signed in, so a stored "dark" proved nothing. An
+  account that has chosen a theme keeps it; one that never did gets light.
+- **One palette per theme, at the top of the stylesheet.** Five blocks
+  layered over each other became three. Hundreds of rules that wrote the
+  dark theme's colours as literals now use tokens.
+- **Charts follow the theme.** Ring and axis text was near-white on white
+  in light, and the audit skipped SVG, so nothing said so.
+- **The contrast audit was passing pages it had not opened.** The seeded
+  paper was hidden by the cached catalogue, so the paper, question and
+  review pages were measured as an error page. It now fails on a page
+  that did not open or drew the wrong theme, and `t152` breaks a colour on
+  purpose to prove it can fail.
+- The moving background runs on the landing page only.
+
+Still to come: the candidate pages one by one (3), then the Editor and
+Developer areas (4).
+
 ## v151 — Dark and night, held to AA the same way
 
 The audit on the other two themes found 31 failures in dark and 67 in night:

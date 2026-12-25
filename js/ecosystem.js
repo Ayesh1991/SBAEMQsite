@@ -156,12 +156,12 @@ const Ecosystem = (() => {
     reflow();
   }
 
-  /* The nav collapses to its burger below 900px of VIEWPORT — but with the
+  /* The sidebar goes away below 1024px of VIEWPORT — but with the
      dock open what matters is the width left over for AUREUM, which CSS
      cannot see. Measure it here and let the stylesheet key off the class. */
   function reflow() {
     const left = open ? window.innerWidth - width() : window.innerWidth;
-    document.body.classList.toggle('eco-narrow', open && left < 900);
+    document.body.classList.toggle('eco-narrow', open && left < 1024);
   }
   window.addEventListener('resize', reflow);
 

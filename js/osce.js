@@ -5553,7 +5553,7 @@ const OSCE = (() => {
     if (typeof FX !== 'undefined' && FX.scoreReveal) {
       const d = view.querySelector('#os-dial');
       if (d) { const pct = r.percent || 0;
-        const col = pct >= 70 ? '#34d399' : pct >= 60 ? '#5eead4' : pct >= 50 ? '#e8a33d' : '#e05263';
+        const col = pct >= 70 ? 'var(--good)' : pct >= 60 ? 'var(--blue)' : pct >= 50 ? 'var(--amber)' : 'var(--bad)';
         d.style.background = `conic-gradient(${col} ${pct * 3.6}deg, rgba(255,255,255,.08) 0)`; }
     }
     /* The tape is fetched as a signed link only when the report is opened —

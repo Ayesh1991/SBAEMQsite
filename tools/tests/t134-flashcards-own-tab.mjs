@@ -33,10 +33,10 @@ sec('1. A TAB OF ITS OWN');
 const app = readFileSync('js/app.js', 'utf8');
 const fc = readFileSync('js/flashcards.js', 'utf8');
 
-say('flashcards is in the main nav', /">Flashcards<\/a>` : ''\}/.test(app));
+say('flashcards is in the main nav', /link\('#\/cards', 'cards', 'Flashcards'/.test(app));
 /* The address must no longer light Theory, or two tabs claim the page. */
 say('  and #/cards no longer lights Theory',
-  !/startsWith\('#\/library'\)[\s\S]{0,160}startsWith\('#\/cards'\)/.test(app));
+  /const theory = on\([^)]*\);/.test(app) && !/const theory = on\([^)]*#\/cards/.test(app));
 say('  it has left the Theory sub-nav', !/tab\('cards', '#\/cards', 'Flashcards'\)/.test(app));
 /* Wearing Theory's tabs would say it is still one of them. */
 say('  and the page does not wear that sub-nav either',

@@ -75,7 +75,7 @@ const FX = (() => {
 
   function confetti(host, count = 90) {
     if (reducedMotion) return;
-    const colors = ['#5eead4', '#a78bfa', '#f4c95d', '#3987e5', '#f0abc9'];
+    const colors = ['#6d3bea', '#3b63ec', '#10a076', '#e06e1a', '#b0348c'];
     const layer = document.createElement('div');
     layer.className = 'confetti-layer';
     host.appendChild(layer);

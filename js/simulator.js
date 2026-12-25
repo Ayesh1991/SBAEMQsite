@@ -1092,9 +1092,9 @@ const Simulator = (() => {
             <span class="hm-kind">${c.kind}</span>
           </div>`).join('')}</div>
         <div class="palette-legend hm-legend">
-          <span><i class="dot" style="background:#e05263"></i>&lt;50%</span>
+          <span><i class="dot" style="background:var(--bad)"></i>&lt;50%</span>
           <span><i class="dot" style="background:#e8a33d"></i>50–69%</span>
-          <span><i class="dot" style="background:#34d399"></i>≥70%</span>
+          <span><i class="dot" style="background:var(--good)"></i>≥70%</span>
           <span><i class="dot" style="background:#3a405e"></i>Untested</span>
         </div>
       </div>`;
@@ -1603,7 +1603,7 @@ const Simulator = (() => {
     const bars = bins.map((n, i) => {
       const h = Math.round((n / maxBin) * (H - 30));
       const mine = Math.min(9, Math.floor(mock.percent / 10)) === i;
-      return `<rect x="${i * bw + 3}" y="${H - 18 - h}" width="${bw - 6}" height="${h}" rx="3" fill="${mine ? '#f4c95d' : '#3a4a7a'}"/>` +
+      return `<rect x="${i * bw + 3}" y="${H - 18 - h}" width="${bw - 6}" height="${h}" rx="3" fill="${mine ? 'var(--teal)' : 'rgba(var(--edge-rgb), .22)'}"/>` +
         `<text x="${i * bw + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="9" fill="#8a92ad">${i * 10}</text>`;
     }).join('');
     host.innerHTML = `
