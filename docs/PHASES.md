@@ -1359,6 +1359,37 @@ results page and the history read it.
   because a mock draws statements from many papers.
 - Attempts saved before v148 keep the percentage they were given.
 
+## v156 — Managing a set from its card, the queue by course, better charts
+
+- **Every SBA/EMQ card has a developer's menu** (`js/set-admin.js`), on the
+  library, the paper's own page and the review queue. It opens a panel with
+  when the set was published, when it was reviewed and by whom, its edition,
+  course, topic, question counts, use and history, and it can move,
+  re-edition, archive, unpublish or restore the set. Only an admin gets it:
+  the button is not drawn for anybody else, and the backend refuses.
+- **Unpublish now means unpublish.** The console's "Unpublish" deleted the
+  row, and with it a candidate's way back to what they had answered.
+  `withdrawSet()` returns a set to draft and to the review queue. The old
+  button still deletes, for papers and stations, and is now called Delete.
+- **There is a history from now on** (`content_log`, schema section 43),
+  written by a trigger so no path into the bank can skip it. Older sets show
+  the dates that were recorded and say so where none was. **The newest
+  `schema.sql` has to be run for it to start.**
+- **The editors' queue is grouped by course**, then by subject where a course
+  has several. Sets with no course come first and are filed from there. The
+  queue had also counted a true/false paper as "0 questions".
+- **The dashboard's charts are new** (`js/charts.js`): sets, mocks and OSCE
+  share one timeline with a running average, the pass line, a range, a figure
+  on touch or by arrow key, and a table. A practice calendar is added. OSCE
+  stations are named; they had shown their ids.
+- **The coverage maps keep their layout** and change colour: grey, orange,
+  violet, green. Nothing about how coverage is worked out has changed.
+- **The home page says who it is for**: Registrars for the MD Part 2, Senior
+  Registrars for MRCOG Part 2 and 3, and final-year students "Coming soon",
+  a line that goes by itself when a final MBBS course is opened.
+- The library shows the developer any paper whose topic is not on the
+  syllabus. It was counted in "All" and drawn nowhere.
+
 ## v155 — The Developer area (redesign, stage 4 of 4, second half)
 
 The hub and all sixteen sections. What each one does is unchanged, except

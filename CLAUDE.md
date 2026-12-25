@@ -7,7 +7,7 @@ twenty releases to learn, and most of it is counter-intuitive.
 
 A static single-page app for Sri Lankan postgraduate and undergraduate
 medical exam preparation. **No build step.** The files in `js/` are served
-exactly as they are committed; `index.html` loads 59 `<script>` tags in a
+exactly as they are committed; `index.html` loads 60 `<script>` tags in a
 fixed order. Cloudflare Pages serves it, Pages Functions in `functions/api/`
 are the only server code, Supabase is the database.
 
@@ -429,6 +429,24 @@ write `{ text, marks }`.
 - **Console styles are scoped under `.dc`**, in one block at the end of the
   stylesheet, "THE DEVELOPER AREA". On the hub they are `.dh-*`.
 
+## Managing a set, the queue and the charts (v156)
+
+- **`js/set-admin.js` (`SetAdmin`) is the one menu for a set.** A list draws
+  `SetAdmin.button(...)` and calls `SetAdmin.wire`. Admins only, never
+  editors: `contentRecord` and `withdrawSet` refuse as well.
+- **Unpublish is `withdrawSet()`** (back to draft). `unpublishPaper()`
+  DELETES the row, and its buttons say Delete. Never swap the two.
+- **`content_log` is written only by its trigger** (section 43). It has no
+  write policy and no foreign key on `actor`: a log must never be able to
+  refuse the write it records.
+- **Moving a set never changes its id**, so the question keys stay put.
+- **The queue is grouped by course in `renderEditorReview`**, and
+  `listForReview()` must keep returning `tracks` and `subject`.
+- **Every chart goes through `Charts`** (`timeline`, `spread`, `calendar`,
+  `ring`). One hue, the pass line in the text colour, and always a tooltip,
+  arrow keys and a table. Do not draw a chart by hand in a page.
+- **A coverage level's colour is `--lv` / `--lv-fill`**, set once per level.
+
 ## Adding a console section
 
 A section needs its name in **three** places: `GROUPS` and the dispatch in
@@ -444,7 +462,7 @@ is built), then `npx playwright install chromium`.
 
 ```bash
 npm run serve                                  # leave running (Node, no python)
-npm test                                       # all 56 files, summarised
+npm test                                       # all 57 files, summarised
 node tools/tests/t135-history-by-course.mjs    # one release file
 ```
 
@@ -497,6 +515,8 @@ and must never appear in the repo.
 | Course scoping | `js/course.js` |
 | Sign-in helpers (password rule, errors, links) | `js/auth-kit.js` |
 | Sponsored pre-roll | `js/ads.js` |
+| A set's developer menu | `js/set-admin.js` |
+| Charts | `js/charts.js` |
 | Course subscriptions (page / server) | `js/plans.js` / `functions/api/pay.js` |
 | A group's page (wall/chat/files/papers) | `js/group.js` |
 | Colour contrast audit (every theme held to AA) | `tools/contrast-audit.mjs` |

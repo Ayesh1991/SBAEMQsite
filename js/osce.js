@@ -7359,15 +7359,22 @@ ${P} .os-pd-close{background:transparent;color:#fff;border:1px solid rgba(255,25
     return out.sort((a, b) => (b.started || 0) - (a.started || 0));
   }
 
+  const readableId = id => { const t = String(id || '').replace(/^osce-/, '').replace(/--e\d+$/, '').replace(/-/g, ' ').trim();
+    return t ? t[0].toUpperCase() + t.slice(1) : 'A station'; };
+
   /** Attempts shaped for the dashboard: newest last, with the bits charts need. */
   async function progress() {
     let list = [];
     try { list = (await myAttempts()) || []; } catch { return []; }
     return list
       .filter(a => a.result && a.result.percent != null)
-      .map(a => ({ id: a.id, station: a.station?.topic || a.station_id, percent: a.result.percent,
+      /* The cloud's list carries the topic at the top level (it leaves the
+         station itself behind), so reading only station.topic showed every
+         candidate a list of ids. The id is still better than nothing, once
+         it has been made readable. */
+      .map(a => ({ id: a.id, station: a.station?.topic || a.topic || readableId(a.station_id), percent: a.result.percent,
         total: a.result.total, max: a.result.max, pass: !!a.result.pass, created: a.created || 0,
-        passMark: a.station?.pass_mark ?? null }))
+        passMark: a.station?.pass_mark ?? a.passMark ?? null }))
       .sort((x, y) => x.created - y.created);
   }
 

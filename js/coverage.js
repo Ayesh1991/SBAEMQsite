@@ -220,7 +220,7 @@ const Coverage = (() => {
     m.innerHTML = `<div class="cov-sheet" role="dialog" aria-modal="true">
         <header class="cov-sheet-head">
           <div><p class="kicker">${esc(kicker)}</p><h3>${esc(title)}</h3></div>
-          <button class="cov-x" aria-label="Close">✕</button>
+          <button class="cov-x" aria-label="Close">${Icon.svg('cross')}</button>
         </header>
         <div class="cov-sheet-body">${bodyHTML}</div>
       </div>`;
@@ -265,7 +265,7 @@ const Coverage = (() => {
   /* ---------------- public renderers ---------------- */
 
   async function renderSyllabusMap(host) {
-    host.innerHTML = `<div class="card cov-card-wrap" data-animate><h3 class="card-title">🗺 Syllabus coverage map</h3><p class="muted">Building…</p></div>`;
+    host.innerHTML = `<div class="card cov-card-wrap" data-animate><h3 class="card-title">Syllabus coverage map</h3><p class="muted">Building…</p></div>`;
     let index, prog, view;
     try {
       [index, prog] = await Promise.all([buildIndex(), attempted()]);
@@ -277,7 +277,7 @@ const Coverage = (() => {
       <div class="card cov-card-wrap" data-animate>
         <div class="cov-head">
           <div>
-            <h3 class="card-title">🗺 Syllabus coverage map</h3>
+            <h3 class="card-title">Syllabus coverage map</h3>
             <p class="muted">How much of the curriculum you have actually worked through. A section's figure is the
               <strong>average of its topics</strong>, not its question total — so a card only turns green when the whole
               area does. Tap any card for the topics beneath it.</p>
@@ -298,7 +298,7 @@ const Coverage = (() => {
   }
 
   async function renderBlueprintMap(host) {
-    host.innerHTML = `<div class="card cov-card-wrap" data-animate><h3 class="card-title">🎯 Blueprint coverage map</h3><p class="muted">Building…</p></div>`;
+    host.innerHTML = `<div class="card cov-card-wrap" data-animate><h3 class="card-title">Blueprint coverage map</h3><p class="muted">Building…</p></div>`;
     let index, prog, bp, view;
     try {
       [index, prog, bp] = await Promise.all([buildIndex(), attempted(), Blueprint.load()]);
@@ -310,7 +310,7 @@ const Coverage = (() => {
       <div class="card cov-card-wrap" data-animate>
         <div class="cov-head">
           <div>
-            <h3 class="card-title">🎯 Blueprint coverage map</h3>
+            <h3 class="card-title">Blueprint coverage map</h3>
             <p class="muted">The exam as it is actually sampled. Each bucket's figure is the <strong>average of its
               specific areas</strong> — the sub-topics the examiners rotate through — so a bucket can't look covered
               while half its areas are untouched. Tap a bucket to see them.</p>

@@ -38,6 +38,8 @@ export const ROUTES = [
   '#/groups', '#/mistakes', '#/simulator', '#/tools', '#/dev', '#/dev/users', '#/dev/courses',
   '#/dev/ads', '#/dev/billing', '#/dev/review@@[data-qr-edit]', '#/dev/ai@@#ai-set-price > summary', '#/dev/settings', '#/dev/remake',
   '#/dev/papers@@.dev-collapse > summary', '#/dev/osce@@[data-edit-osce]', '#/dev/cards', '#/dev/essays', '#/dev/cases', '#/dev/cpd',
+  '#/library@@.chapter-section > summary', '#/editor/review', '#/dashboard@@#os-line .cx-swap',
+  '#/paper/ca-mid@@.paper-head .sa-open@@[data-act="move"]', '#/paper/ca-mid@@.paper-head .sa-open@@[data-act="archive"]@@.sa-form [data-go]',
   '#/dev/blueprint@@#bp-edit', '#/dev/tearoom', '#/dev/courses@@.co-card summary', '#/dev/users@@[data-utoggle]'
 ];
 
@@ -253,11 +255,18 @@ export async function audit({ theme = 'light', base = 'http://127.0.0.1:8907', r
         detail: [{ chosen: 1, isCorrect: false }, { chosen: 1, isCorrect: true }] }).catch(() => null);
     }
     window.__lastAttempt = a && (a.attemptId || a.id);
+    /* Enough stations and mocks for every chart to draw both its layers, and
+       a set nobody filed, so the queue shows its form. */
+    for (let i = 0; i < 40; i++) await Backend.saveOsceAttempt({ id: 'ca-o' + i, station_id: 'ca-osce', station: { topic: 'Station ' + (i % 7), pass_mark: 14 },
+      created: Date.now() - (40 - i) * 864e5, result: { percent: 45 + (i % 9) * 5, total: 12, max: 20, pass: i % 9 > 4 } });
+    for (let i = 0; i < 8; i++) await Backend.saveMockResult({ id: 'ca-m' + i, date: new Date(Date.now() - (8 - i) * 864e5).toISOString(),
+      percent: 55 + i * 3, total: 10, correct: 6, xpGained: 60, detail: [] });
+    await Backend.publishPaper({ id: 'ca-lost', title: 'Not filed', sba: 1, emq: 0, tf: 0, tracks: ['x'], content: { topic: 'x', sba: [sba(1)] } });
     /* Something in each part of the Editor area: a set half read, a flag
        with a reason, a suggestion in every state, and a second reviewer. */
     const store = Object.keys(localStorage).find(k => /published$/.test(k)).replace('published', '');
     const put = (k, v) => localStorage.setItem(store + k, JSON.stringify(v)), get = k => JSON.parse(localStorage.getItem(store + k) || '[]');
-    const papers = get('published'); papers.find(x => x.id === 'ca-paper').review_status = 'in_review'; put('published', papers);
+    const papers = get('published'); papers.find(x => x.id === 'ca-paper').review_status = 'in_review'; papers.find(x => x.id === 'ca-lost').tracks = []; put('published', papers);
     put('qedits', { 'ca-paper:SBA:1': { flagged: true, flag_note: 'Two options are right.' } });
     for (const n of [1, 2, 3]) await Backend.submitProposal({ questionKey: 'ca-mid:SBA:' + n, proposed: {}, note: 'NICE' });
     put('proposals', get('proposals').map((x, n) => ({ ...x, status: ['pending', 'approved', 'rejected'][n] })));

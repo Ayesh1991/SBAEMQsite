@@ -411,7 +411,9 @@ const Backend = (() => {
       rec.created_at = (i >= 0 && l[i].created_at) || new Date().toISOString();
       keepReviewState(rec, i >= 0 ? l[i] : null);
       if (i >= 0) l[i] = rec; else l.push(rec);
-      write('oscestations', l); return rec;
+      write('oscestations', l);
+      await logContent('osce_stations', rec.id, i >= 0 ? 'edited' : 'added', i >= 0 ? {} : { status: rec.review_status });
+      return rec;
     }
     async function unpublishOsceStation(id) { write('oscestations', read('oscestations', []).filter(x => x.id !== id)); }
     /** Move stations into a bin. `ids` null/empty = every station. */
@@ -716,9 +718,75 @@ const Backend = (() => {
       Object.assign(meta, await contentTags(meta));
       const list = read('published', []); const i = list.findIndex(p => p.id === meta.id);
       keepReviewState(meta, i >= 0 ? list[i] : null);
-      if (i >= 0) list[i] = meta; else list.push(meta); write('published', list); return meta;
+      if (i >= 0) list[i] = meta; else list.push(meta); write('published', list);
+      await logContent('papers', meta.id, i >= 0 ? 'edited' : 'added', i >= 0 ? {} : { status: meta.review_status, edition: Number(meta.edition) || 1 });
+      return meta;
     }
-    async function unpublishPaper(id) { write('published', read('published', []).filter(p => p.id !== id)); }
+    async function unpublishPaper(id) { write('published', read('published', []).filter(p => p.id !== id)); await logContent('papers', id, 'deleted'); }
+
+    /* ---------- THE RECORD BEHIND A CARD (v156) ----------
+       What the cloud keeps with a trigger (schema section 43), kept here by
+       hand, because the panel that reads it has to be testable. */
+    async function logContent(table, id, action, detail) {
+      const me = await currentUser().catch(() => null);
+      const log = read('contentlog', []);
+      const last = log.filter(r => r.table === table && r.id === id).pop();
+      if (action === 'edited' && last && last.action === 'edited' && last.actor === (me && me.id)
+          && Date.now() - last.at < 36e5) last.at = Date.now();
+      else log.push({ table, id, action, detail: detail || {}, actor: me ? me.id : null, at: Date.now() });
+      write('contentlog', log.slice(-2000));
+    }
+    async function contentRecord(table, id) {
+      const me = await currentUser();
+      if (!me || !me.isDeveloper) throw new Error('Only the developer can open this record.');
+      const t = setOf(table); if (!t) throw new Error('Unknown content table: ' + table);
+      const r = read(t.key, []).find(x => x.id === id);
+      if (!r) return null;
+      const names = {}; Object.values(users()).forEach(u => { names[u.id] = u.name; });
+      const nameOf = uid => uid ? (names[uid] || 'A former member') : '';
+      const read_ = read('questionreviews', []).filter(x => x.setTable === table && x.setId === id);
+      const by = {}; read_.forEach(x => { by[x.reviewedBy] = (by[x.reviewedBy] || 0) + 1; });
+      const mine = k => k.startsWith(id + ':');
+      const log = read('contentlog', []).filter(x => x.table === table && x.id === id);
+      const added = log.find(x => x.action === 'added');
+      return { id, table, title: String(t.title(r) || id), status: r.review_status || 'published',
+        added: added ? added.at : null,
+        reviewedAt: r.reviewed_at || null, reviewedBy: nameOf(r.reviewed_by),
+        edition: Number(r.edition) || 1, archivedAt: r.archivedAt || null,
+        tracks: (r.tracks || []).slice(), subject: r.subject || null,
+        source: r.source || '', driveKey: r.driveKey || '',
+        categoryId: r.categoryId || '', sectionId: r.sectionId || '', topicId: r.topicId || '',
+        readers: Object.keys(by).map(u => ({ name: nameOf(u), n: by[u] })).sort((a, b) => b.n - a.n),
+        answers: Object.entries(read('qstats', {})).reduce((n, [k, v]) => n + (mine(k) ? (v.attempts || 0) : 0), 0),
+        flags: new Set((await listGlobalFlaggedKeys()).filter(mine)).size,
+        history: log.slice().reverse().slice(0, 40).map(x => ({ at: x.at, who: nameOf(x.actor), action: x.action, detail: x.detail })) };
+    }
+    /* TAKEN BACK, NOT DELETED. The row, its marks and its editor's record
+       stay; it goes to the review queue, and submitting it there is what
+       puts it back in front of candidates. */
+    async function withdrawSet(table, id) {
+      const me = await currentUser();
+      if (!me || !me.isDeveloper) throw new Error('Only the developer can unpublish a set.');
+      const t = setOf(table); if (!t) throw new Error('Unknown content table: ' + table);
+      const l = read(t.key, []); const r = l.find(x => x.id === id);
+      if (!r) throw new Error('That set no longer exists.');
+      r.review_status = 'draft'; write(t.key, l);
+      await logContent(table, id, 'unpublished', { from: 'published', to: 'draft' });
+      return id;
+    }
+    /* Where a paper sits in the syllabus. The paper's id does not change, so
+       every mark and note filed under it stays attached. */
+    async function refilePaper(id, place) {
+      const me = await currentUser();
+      if (!me || !me.isEditor) throw new Error('Only an editor can move a paper.');
+      const l = read('published', []); const r = l.find(x => x.id === id);
+      if (!r) throw new Error('That paper no longer exists.');
+      const from = r.topicId;
+      ['categoryId', 'sectionId', 'topicId'].forEach(k => { r[k] = place[k]; });
+      write('published', l);
+      if (from !== r.topicId) await logContent('papers', id, 'topic', { from, to: r.topicId });
+      return id;
+    }
 
     /* exam date */
     async function getExamDate() { const e = sessionEmail(); return (e && users()[e]?.examDate) || null; }
@@ -1047,8 +1115,11 @@ const Backend = (() => {
       const key = EDITIONED[table]; if (!key) throw new Error('That bank has no editions.');
       const n = Math.max(1, Number(edition) || 1);
       const want = new Set(ids || []); const l = read(key, []); let hit = 0;
-      l.forEach(r => { if (want.has(r.id)) { r.edition = n; hit++; } });
-      write(key, l); return hit;
+      const was = {};
+      l.forEach(r => { if (want.has(r.id)) { was[r.id] = Number(r.edition) || 1; r.edition = n; hit++; } });
+      write(key, l);
+      for (const id in was) if (was[id] !== n) await logContent(table, id, 'edition', { from: was[id], to: n });
+      return hit;
     }
     /* ARCHIVING IS NOT DELETING, and the difference is a candidate's
        history: review.js loads the paper to show the questions of an
@@ -1061,7 +1132,9 @@ const Backend = (() => {
       const stamp = archived ? new Date().toISOString() : null;
       const want = new Set(ids || []); const l = read(key, []); let hit = 0;
       l.forEach(r => { if (want.has(r.id)) { r.archivedAt = stamp; hit++; } });
-      write(key, l); return hit;
+      write(key, l);
+      for (const id of want) await logContent(table, id, archived ? 'archived' : 'restored');
+      return hit;
     }
 
     /* ---------- SPONSORED PRE-ROLL (v139) ----------
@@ -1288,16 +1361,19 @@ const Backend = (() => {
       const tracks = (trackIds || []).filter(Boolean);
       if (!tracks.length) throw new Error('Choose at least one course to file it under.');
       const want = ids && ids.length ? new Set(ids) : null;
-      const l = read(t.key, []); let n = 0;
+      const l = read(t.key, []); let n = 0; const moved = [];
       l.forEach(r => {
         const untagged = !(Array.isArray(r.tracks) ? r.tracks.filter(Boolean).length : 0);
         if (want ? want.has(r.id) : untagged) {
+          moved.push([r.id, r.tracks || []]);
           r.tracks = tracks.slice();
           if (subject) r.subject = subject;
           n++;
         }
       });
-      write(t.key, l); return n;
+      write(t.key, l);
+      if (EDITIONED[table]) for (const [id, from] of moved) await logContent(table, id, 'moved', { from, to: tracks, subject: subject || null });
+      return n;
     }
 
     /* ---------- REVIEW BEFORE ANYBODY SITS IT ----------
@@ -1332,7 +1408,7 @@ const Backend = (() => {
            A row with none predates the gate and is already in the bank. */
         if (r.review_status && r.review_status !== 'published') {
           out.push({ table: t.table, label: t.label, id: r.id, title: String(t.title(r) || r.id),
-            status: r.review_status, tracks: r.tracks || [],
+            status: r.review_status, tracks: r.tracks || [], subject: r.subject || null,
             topicId: t.topic ? String(t.topic(r) || '') : '',
             edition: Number(r.edition) || 1,
             questionCount: countQuestions(t.table, r) });
@@ -1374,6 +1450,7 @@ const Backend = (() => {
       rec.review_status = 'published';
       rec.reviewed_by = me.id; rec.reviewed_at = Date.now();
       write(t.key, l);
+      await logContent(table, setId, 'published');
       return rec;
     }
 
@@ -1788,7 +1865,7 @@ const Backend = (() => {
 
     return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
-      listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
+      listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived, contentRecord, withdrawSet, refilePaper,
       myPlan, setPlan, startSubscription, mySubscriptions, cancelSubscription, listSubscriptions, markSubscriptionCancelled, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
       getAdSettings, saveAdSettings, clearMyImpressionsToday, listForReview, submitReview, recordReviewed, reviewCounts, submitProposal, listMyProposals, listProposals, setProposalStatus, listFlaggedDetails, getDeclinedPapers, declinePaper,
       getEssayPapers, publishEssayPaper, unpublishEssayPaper, saveEssayFeedback, listEssayFeedback, getEssayFeedback, deleteEssayFeedback,
@@ -2668,7 +2745,7 @@ const Backend = (() => {
          read policy filters on `tracks`, so a policy cannot look inside
          jsonb it has no index on. Without them on the card, the bank has
          nothing to filter by and a true/false paper shows no T/F badge. */
-      'sba:meta->sba,emq:meta->emq,tf:meta->tf,tracks,subject,edition,archivedAt:archived_at';
+      'sba:meta->sba,emq:meta->emq,tf:meta->tf,tracks,subject,edition,archivedAt:archived_at,review_status';
     let cardSelectOk = true;          // set false once if the server will not project
     const numOr0 = v => (v == null || v === '') ? 0 : (Number(v) || 0);
 
@@ -2688,8 +2765,8 @@ const Backend = (() => {
       /* Same rule as the OSCE fallback above: the tags are plain columns
          and must survive the degraded read, or the bank opens up. */
       return (await catalogue('the question bank',
-        () => sb.from('papers').select('id,meta,tracks,subject,edition,archived_at').order('id')))
-        .map(r => ({ ...r.meta, tracks: r.tracks || [], subject: r.subject || null,
+        () => sb.from('papers').select('id,meta,tracks,subject,edition,archived_at,review_status').order('id')))
+        .map(r => ({ ...r.meta, tracks: r.tracks || [], subject: r.subject || null, review_status: r.review_status,
           edition: r.edition || 1, archivedAt: r.archived_at || null }));
     }
     /** One paper's questions, fetched when that paper is opened. */
@@ -3868,7 +3945,8 @@ const Backend = (() => {
       /* `topic` joined in v137 for the re-make backlog — see the local
          list for why a projection that drops it breaks the IN FLIGHT
          state silently. */
-      { table: 'papers', label: 'Paper', title: 'meta->>title', count: 'meta->sba',
+      /* Every kind counted: a paper of pure T/F used to read "0 questions". */
+      { table: 'papers', label: 'Paper', title: 'meta->>title', count: 'meta->sba', more: ',emq:meta->emq,tf:meta->tf',
         topic: 'meta->>topicId' },
       { table: 'osce_stations', label: 'OSCE station', title: 'meta->>topic', count: 'meta->q_count',
         topic: 'topic' }
@@ -3880,16 +3958,78 @@ const Backend = (() => {
       for (const t of REVIEWABLE) {
         try {
           const { data, error } = await sb.from(t.table)
-            .select(`id,title:${t.title},status:review_status,tracks,n:${t.count},topicId:${t.topic},edition`)
+            .select(`id,title:${t.title},status:review_status,tracks,subject,n:${t.count}${t.more || ''},topicId:${t.topic},edition`)
             .neq('review_status', 'published').order('id').limit(500);
           if (error) continue;
           (data || []).forEach(r => out.push({ table: t.table, label: t.label, id: r.id,
-            title: String(r.title || r.id), status: r.status, tracks: r.tracks || [],
+            title: String(r.title || r.id), status: r.status, tracks: r.tracks || [], subject: r.subject || null,
             topicId: String(r.topicId || ''), edition: Number(r.edition) || 1,
-            questionCount: Number(r.n) || 0 }));
+            questionCount: numOr0(r.n) + numOr0(r.emq) + numOr0(r.tf) }));
         } catch { /* one missing table must not hide the others */ }
       }
       return out;
+    }
+
+    /* ---------- THE RECORD BEHIND A CARD (v156) ----------
+       Read when the developer opens it, never with the bank: six reads for
+       one paper is nothing, and six per card would be the egress bill.
+       `updated_at` on papers is only ever set by its default, so it is the
+       day the row was added; nothing has written it since. */
+    async function contentRecord(table, id) {
+      await ensureClient();
+      const osce = table === 'osce_stations';
+      if (!osce && table !== 'papers') throw new Error('Unknown content table: ' + table);
+      const { data: r, error } = await sb.from(table).select(
+        'id,review_status,reviewed_by,reviewed_at,edition,archived_at,tracks,subject,'
+        + (osce ? 'added:created_at,title:meta->>topic'
+          : 'added:updated_at,title:meta->>title,source:meta->>source,driveKey:meta->>driveKey,'
+            + 'categoryId:meta->>categoryId,sectionId:meta->>sectionId,topicId:meta->>topicId'))
+        .eq('id', id).maybeSingle();
+      if (error) throw new Error(error.message || 'Could not read that record.');
+      if (!r) return null;
+      const keys = id.replace(/[\\%_]/g, c => '\\' + c) + ':%';
+      const quiet = q => Promise.resolve(q).catch(() => ({ data: null }));
+      const [who, seen, stats, theirs, ours, log] = await Promise.all([
+        whoIs().catch(() => ({})),
+        quiet(sb.from('question_reviews').select('reviewed_by').eq('set_table', table).eq('set_id', id).limit(1000)),
+        quiet(sb.from('question_stats').select('attempts').like('question_key', keys).limit(1000)),
+        quiet(sb.from('user_question_edits').select('question_key').eq('flagged', true).not('resolved', 'is', true).like('question_key', keys).limit(1000)),
+        quiet(sb.from('question_edits').select('question_key').eq('flagged', true).like('question_key', keys).limit(1000)),
+        quiet(sb.from('content_log').select('at,actor,action,detail').eq('set_table', table).eq('set_id', id)
+          .order('at', { ascending: false }).limit(40))
+      ]);
+      const nameOf = u => u ? (who[u]?.name || 'A former member') : '';
+      const by = {}; (seen.data || []).forEach(x => { by[x.reviewed_by] = (by[x.reviewed_by] || 0) + 1; });
+      return { id, table, title: r.title || id, status: r.review_status, added: r.added || null,
+        reviewedAt: r.reviewed_at || null, reviewedBy: nameOf(r.reviewed_by),
+        edition: Number(r.edition) || 1, archivedAt: r.archived_at || null,
+        tracks: r.tracks || [], subject: r.subject || null, source: r.source || '', driveKey: r.driveKey || '',
+        categoryId: r.categoryId || '', sectionId: r.sectionId || '', topicId: r.topicId || '',
+        readers: Object.keys(by).map(u => ({ name: nameOf(u), n: by[u] })).sort((a, b) => b.n - a.n),
+        answers: (stats.data || []).reduce((n, x) => n + (Number(x.attempts) || 0), 0),
+        flags: new Set([...(theirs.data || []), ...(ours.data || [])].map(x => x.question_key)).size,
+        /* null, not []: the history table arrives with schema section 43,
+           and "nothing recorded" is a different thing from "nothing happened". */
+        history: log.data ? log.data.map(x => ({ at: x.at, who: nameOf(x.actor), action: x.action, detail: x.detail || {} })) : null };
+    }
+    async function withdrawSet(table, id) {
+      await ensureClient();
+      if (!REVIEWABLE.some(x => x.table === table)) throw new Error('Unknown content table: ' + table);
+      const { data, error } = await sb.from(table).update({ review_status: 'draft' }).eq('id', id).select('id,review_status');
+      if (error) throw new Error(error.message || 'Could not unpublish that set.');
+      /* The trigger ignores a status change from anybody who may not make
+         one, without an error, so the answer is read rather than assumed. */
+      if (!(data || []).length || data[0].review_status !== 'draft') throw new Error('The database did not allow that.');
+      return id;
+    }
+    async function refilePaper(id, place) {
+      await ensureClient();
+      const { data, error } = await sb.from('papers').select('meta').eq('id', id).single();
+      if (error) throw new Error(error.message || 'Could not read that paper.');
+      const meta = Object.assign({}, data.meta, { categoryId: place.categoryId, sectionId: place.sectionId, topicId: place.topicId });
+      const { data: done, error: e2 } = await sb.from('papers').update({ meta }).eq('id', id).select('id');
+      if (e2 || !(done || []).length) throw new Error((e2 && e2.message) || 'The database did not allow that.');
+      return id;
     }
 
     async function recordReviewed(table, setId, questionKeys) {
@@ -4087,7 +4227,7 @@ const Backend = (() => {
 
     return { init, signUp, signIn, signOut, requestPasswordReset, updatePassword, acceptAuthLink, resendVerification, signOutOthers, currentUser, updateProfile, publicCounts,
       getRegistrationOpen, setRegistrationOpen, setUserStatus, setUserRole,
-      listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived,
+      listTracks, saveTrack, myEnrolments, enrol, setPrimaryTrack, grantEnrolment, canReadTracks, listUntagged, fileUnder, setEdition, setArchived, contentRecord, withdrawSet, refilePaper,
       myPlan, setPlan, startSubscription, mySubscriptions, cancelSubscription, listSubscriptions, markSubscriptionCancelled, liveAds, listCampaigns, saveCampaign, approveCampaign, setCampaignStatus, recordImpression, adReport,
       getAdSettings, saveAdSettings, clearMyImpressionsToday, listForReview, submitReview, recordReviewed, reviewCounts, submitProposal, listMyProposals, listProposals, setProposalStatus, listFlaggedDetails, getDeclinedPapers, declinePaper,
       getEssayPapers, publishEssayPaper, unpublishEssayPaper, saveEssayFeedback, listEssayFeedback, getEssayFeedback, deleteEssayFeedback,
